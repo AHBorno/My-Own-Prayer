@@ -51,10 +51,9 @@ object AppUpdateManager {
   private const val KEY_PENDING_DOWNLOAD_ID = "pending_update_download_id"
   private const val KEY_PENDING_APK_PATH = "pending_update_apk_path"
 
-  private val httpClient = OkHttpClient.Builder()
-    .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(20, TimeUnit.SECONDS)
-    .build()
+  private val httpClient by lazy {
+    com.example.data.remote.PrayerApiService.sharedOkHttpClient
+  }
 
   /**
    * Checks GitHub releases for a newer version compared to current BuildConfig.VERSION_NAME.
@@ -72,16 +71,21 @@ object AppUpdateManager {
         .header("User-Agent", "My-Own-Prayer-App")
         .build()
 
-      val allReleasesResp = httpClient.newCall(allReleasesRequest).execute()
-      httpCode = allReleasesResp.code
-      if (allReleasesResp.isSuccessful) {
-        val body = allReleasesResp.body?.string().orEmpty()
-        if (body.startsWith("[")) {
-          val jsonArray = org.json.JSONArray(body)
-          if (jsonArray.length() > 0) {
-            releaseJson = jsonArray.getJSONObject(0)
+      try {
+        httpClient.newCall(allReleasesRequest).execute().use { allReleasesResp ->
+          httpCode = allReleasesResp.code
+          if (allReleasesResp.isSuccessful) {
+            val body = allReleasesResp.body?.string().orEmpty()
+            if (body.startsWith("[")) {
+              val jsonArray = org.json.JSONArray(body)
+              if (jsonArray.length() > 0) {
+                releaseJson = jsonArray.getJSONObject(0)
+              }
+            }
           }
         }
+      } catch (e: Exception) {
+        Log.w(TAG, "Failed fetching all releases: ${e.message}")
       }
 
       if (releaseJson == null && httpCode != 404) {
@@ -90,17 +94,23 @@ object AppUpdateManager {
           .header("Accept", "application/vnd.github.v3+json")
           .header("User-Agent", "My-Own-Prayer-App")
           .build()
-        val latestResp = httpClient.newCall(latestRequest).execute()
-        httpCode = latestResp.code
-        if (latestResp.isSuccessful) {
-          val body = latestResp.body?.string().orEmpty()
-          if (body.startsWith("{")) {
-            releaseJson = JSONObject(body)
+        try {
+          httpClient.newCall(latestRequest).execute().use { latestResp ->
+            httpCode = latestResp.code
+            if (latestResp.isSuccessful) {
+              val body = latestResp.body?.string().orEmpty()
+              if (body.startsWith("{")) {
+                releaseJson = JSONObject(body)
+              }
+            }
           }
+        } catch (e: Exception) {
+          Log.w(TAG, "Failed fetching latest release: ${e.message}")
         }
       }
 
-      if (releaseJson == null) {
+      val finalJson = releaseJson
+      if (finalJson == null) {
         val msg = when (httpCode) {
           404 -> "Repository is private or URL incorrect (HTTP 404)."
           403 -> "GitHub API rate limit exceeded (HTTP 403). Try again in a few minutes."
@@ -120,15 +130,15 @@ object AppUpdateManager {
         )
       }
 
-      val rawTagName = releaseJson.optString("tag_name", "")
+      val rawTagName = finalJson.optString("tag_name", "")
       val cleanTagName = rawTagName.trim().removePrefix("v").removePrefix("V")
-      val releaseBody = releaseJson.optString("body", "A new version of the app is available.")
-      val htmlUrl = releaseJson.optString("html_url", "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases")
+      val releaseBody = finalJson.optString("body", "A new version of the app is available.")
+      val htmlUrl = finalJson.optString("html_url", "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases")
 
       // Search assets for .apk file
       var apkUrl: String? = null
       var apkName: String? = null
-      val assets = releaseJson.optJSONArray("assets")
+      val assets = finalJson.optJSONArray("assets")
       if (assets != null) {
         for (i in 0 until assets.length()) {
           val asset = assets.getJSONObject(i)
@@ -388,6 +398,11 @@ object AppUpdateManager {
       }
 
       Log.d(TAG, "Opening package installer dialog for ${apkFile.name}...")
+      Toast.makeText(
+        context,
+        "Tip: If Android reports 'conflicts with another version', please uninstall the older app first.",
+        Toast.LENGTH_LONG
+      ).show()
       context.startActivity(intent)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to launch package installer: ${e.message}", e)

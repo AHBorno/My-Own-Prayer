@@ -12,14 +12,18 @@ import kotlinx.coroutines.launch
 class PrayerApplication : Application() {
   companion object {
     private const val TAG = "PrayerApplication"
+    lateinit var instance: PrayerApplication
+      private set
   }
 
   override fun onCreate() {
     super.onCreate()
+    instance = this
     Log.d(TAG, "PrayerApplication initialized")
 
     // Create high-importance prayer notification channel
     PrayerNotificationHelper.createNotificationChannel(this)
+    com.example.util.FeatureNotificationHelper.createNotificationChannel(this)
 
     // Register WorkManager daily idle sync task
     PrayerSyncManager.scheduleIdleDailySync(this)

@@ -157,6 +157,17 @@ object PrayerSyncManager {
       Log.w(TAG, "App update check failed during $triggerSource: ${e.message}")
     }
 
+    // 3. Check and send daily feature discovery tip (strictly during waking hours, never during sleep time)
+    try {
+      if (com.example.util.FeatureNotificationHelper.isSafeHourForNotification()) {
+        com.example.util.FeatureNotificationHelper.checkAndSendDailyFeatureNotification(context)
+      } else {
+        Log.d(TAG, "Skipping feature tip delivery during sleep/night hours ($triggerSource). Scheduled daytime alarm will handle it.")
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "Feature notification check failed during $triggerSource: ${e.message}")
+    }
+
     true
   }
 
@@ -195,74 +206,92 @@ object PrayerSyncManager {
     var entity: PrayerEntity? = null
     val aladhanMethod = PrayerApiService.getAladhanMethodForCountry(city.country)
 
-    // Try online API
-    try {
-      val apiService = PrayerApiService.create()
-      val response = if (city.latitude != 0.0 || city.longitude != 0.0) {
-        try {
-          apiService.getTimingsByCoordinates(
-            timestamp = System.currentTimeMillis() / 1000,
-            latitude = city.latitude,
-            longitude = city.longitude,
-            method = aladhanMethod
-          )
-        } catch (_: Exception) {
+    val isInternetPermitted = com.example.util.DataSaverManager.isInternetAllowed(context)
+
+    // Try online API only if internet is permitted (not blocked by Data Saver on mobile data / hotspot)
+    if (isInternetPermitted) {
+      try {
+        val apiService = PrayerApiService.create()
+        val response = if (city.latitude != 0.0 || city.longitude != 0.0) {
+          try {
+            apiService.getTimingsByCoordinates(
+              timestamp = System.currentTimeMillis() / 1000,
+              latitude = city.latitude,
+              longitude = city.longitude,
+              method = aladhanMethod
+            )
+          } catch (_: Exception) {
+            apiService.getTimingsByCity(city = city.name, country = city.country, method = aladhanMethod)
+          }
+        } else {
           apiService.getTimingsByCity(city = city.name, country = city.country, method = aladhanMethod)
         }
-      } else {
-        apiService.getTimingsByCity(city = city.name, country = city.country, method = aladhanMethod)
+        val timings = response.data?.timings
+        if (timings != null && timings.fajr != null) {
+          entity = PrayerEntity(
+            date = todayDateStr,
+            city = city.name,
+            country = city.country,
+            fajr = timings.fajr.trim().split(" ")[0],
+            sunrise = (timings.sunrise ?: "06:00").trim().split(" ")[0],
+            dhuhr = (timings.dhuhr ?: "12:00").trim().split(" ")[0],
+            asr = (timings.asr ?: "15:30").trim().split(" ")[0],
+            maghrib = (timings.maghrib ?: "18:00").trim().split(" ")[0],
+            isha = (timings.isha ?: "19:30").trim().split(" ")[0],
+            lastSyncedAt = System.currentTimeMillis(),
+            syncSource = "Google & Aladhan Cloud API (Online GPS)"
+          )
+        }
+      } catch (_: Exception) {
+        // Offline fallback
       }
-      val timings = response.data?.timings
-      if (timings != null && timings.fajr != null) {
+    }
+
+    if (entity == null) {
+      // Check if we already have valid prayer times stored in Room for today.
+      // If already present, PRESERVE THEM! Never overwrite with an offline approximation
+      // so that online and offline times stay 100% identical.
+      val existing = try {
+        val db = PrayerDatabase.getDatabase(context)
+        db.prayerDao().getPrayerTimesForDateSync(todayDateStr)
+      } catch (_: Exception) { null }
+
+      if (existing != null && existing.city.equals(city.name, ignoreCase = true) &&
+        existing.fajr.isNotBlank() && existing.dhuhr.isNotBlank() && existing.maghrib.isNotBlank()
+      ) {
+        entity = existing
+      } else {
+        val cal = Calendar.getInstance(cityTz)
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val tzOffsetHours = cityTz.getOffset(cal.timeInMillis) / 3600000.0
+        val calcMethod = AstronomicalPrayerCalculator.CalculationMethod.getMethodForCountry(city.country)
+
+        val calc = AstronomicalPrayerCalculator.calculate(
+          lat = city.latitude,
+          lng = city.longitude,
+          timezoneOffsetHours = tzOffsetHours,
+          year = year,
+          month = month,
+          day = day,
+          method = calcMethod
+        )
+
         entity = PrayerEntity(
           date = todayDateStr,
           city = city.name,
           country = city.country,
-          fajr = timings.fajr.trim().split(" ")[0],
-          sunrise = (timings.sunrise ?: "06:00").trim().split(" ")[0],
-          dhuhr = (timings.dhuhr ?: "12:00").trim().split(" ")[0],
-          asr = (timings.asr ?: "15:30").trim().split(" ")[0],
-          maghrib = (timings.maghrib ?: "18:00").trim().split(" ")[0],
-          isha = (timings.isha ?: "19:30").trim().split(" ")[0],
+          fajr = calc.fajr,
+          sunrise = calc.sunrise,
+          dhuhr = calc.dhuhr,
+          asr = calc.asr,
+          maghrib = calc.maghrib,
+          isha = calc.isha,
           lastSyncedAt = System.currentTimeMillis(),
-          syncSource = "Google & Aladhan Cloud API (Online GPS)"
+          syncSource = "Astronomical Solar Engine (Accurate Offline)"
         )
       }
-    } catch (_: Exception) {
-      // Offline fallback
-    }
-
-    if (entity == null) {
-      val cal = Calendar.getInstance(cityTz)
-      val year = cal.get(Calendar.YEAR)
-      val month = cal.get(Calendar.MONTH) + 1
-      val day = cal.get(Calendar.DAY_OF_MONTH)
-      val tzOffsetHours = cityTz.getOffset(cal.timeInMillis) / 3600000.0
-      val calcMethod = AstronomicalPrayerCalculator.CalculationMethod.getMethodForCountry(city.country)
-
-      val calc = AstronomicalPrayerCalculator.calculate(
-        lat = city.latitude,
-        lng = city.longitude,
-        timezoneOffsetHours = tzOffsetHours,
-        year = year,
-        month = month,
-        day = day,
-        method = calcMethod
-      )
-
-      entity = PrayerEntity(
-        date = todayDateStr,
-        city = city.name,
-        country = city.country,
-        fajr = calc.fajr,
-        sunrise = calc.sunrise,
-        dhuhr = calc.dhuhr,
-        asr = calc.asr,
-        maghrib = calc.maghrib,
-        isha = calc.isha,
-        lastSyncedAt = System.currentTimeMillis(),
-        syncSource = "Astronomical Solar Engine (Accurate Offline)"
-      )
     }
 
     // Run database persistence, offline cache pre-calculation, and alarm scheduling
@@ -287,9 +316,17 @@ object PrayerSyncManager {
         }
         val calcMethod = AstronomicalPrayerCalculator.CalculationMethod.getMethodForCountry(city.country)
 
+        val futureEntities = mutableListOf<PrayerEntity>()
         for (i in 1..30) {
           cal.add(Calendar.DAY_OF_YEAR, 1)
           val futureDateStr = dateFormat.format(cal.time)
+
+          // Only pre-calculate if the date does not already have an entry
+          val alreadyPresent = db.prayerDao().getPrayerTimesForDateSync(futureDateStr)
+          if (alreadyPresent != null && alreadyPresent.city.equals(city.name, ignoreCase = true)) {
+            continue
+          }
+
           val futureYear = cal.get(Calendar.YEAR)
           val futureMonth = cal.get(Calendar.MONTH) + 1
           val futureDay = cal.get(Calendar.DAY_OF_MONTH)
@@ -315,7 +352,10 @@ object PrayerSyncManager {
             lastSyncedAt = System.currentTimeMillis(),
             syncSource = "Astronomical Solar Engine (Accurate Offline)"
           )
-          db.prayerDao().insertPrayerTimes(futureEntity)
+          futureEntities.add(futureEntity)
+        }
+        if (futureEntities.isNotEmpty()) {
+          db.prayerDao().insertAll(futureEntities)
         }
       } catch (e: Exception) {
         if (e is CancellationException) throw e

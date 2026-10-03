@@ -25,7 +25,7 @@ object AstronomicalPrayerCalculator {
     val fajrAngle: Double,
     val ishaAngle: Double,
     val ishaIntervalMinutes: Int? = null,
-    val dhuhrMinutesAdjustment: Int = 1
+    val dhuhrMinutesAdjustment: Int = 0
   ) {
     KARACHI("karachi", "University of Islamic Sciences, Karachi", 18.0, 18.0),
     MWL("mwl", "Muslim World League", 18.0, 17.0),
@@ -78,6 +78,25 @@ object AstronomicalPrayerCalculator {
     val isha: String
   )
 
+  data class SolarPosition(val declination: Double, val equationOfTime: Double)
+
+  private fun getSunPosition(julianDate: Double): SolarPosition {
+    val d = julianDate - 2451545.0
+    val q = fixAngle(280.459 + 0.98564736 * d)
+    val g = fixAngle(357.529 + 0.98560028 * d)
+    val l = fixAngle(q + 1.915 * sin(degToRad(g)) + 0.020 * sin(degToRad(2.0 * g)))
+
+    val e = 23.439 - 0.00000036 * d
+    val raDeg = fixAngle(radToDeg(atan2(cos(degToRad(e)) * sin(degToRad(l)), cos(degToRad(l)))))
+    val ra = raDeg / 15.0
+    val declination = radToDeg(asin(sin(degToRad(e)) * sin(degToRad(l))))
+
+    var eqOfTime = (q / 15.0) - ra
+    while (eqOfTime > 12.0) eqOfTime -= 24.0
+    while (eqOfTime < -12.0) eqOfTime += 24.0
+    return SolarPosition(declination, eqOfTime)
+  }
+
   /**
    * Calculates times for given latitude, longitude, timezone offset (hours),
    * year, month (1-12), day.
@@ -90,54 +109,45 @@ object AstronomicalPrayerCalculator {
     month: Int,
     day: Int,
     method: CalculationMethod = CalculationMethod.MWL,
-    asrJuristic: AsrJuristicMethod = AsrJuristicMethod.STANDARD
+    asrJuristic: AsrJuristicMethod = AsrJuristicMethod.HANAFI
   ): CalculatedTimes {
-    // 1. Julian Date
-    val julianDate = getJulianDate(year, month, day) - (lng / (15.0 * 24.0))
+    // 1. Base Julian Date at 00:00 UTC
+    val baseJd = getJulianDate(year, month, day) - (lng / (15.0 * 24.0))
 
-    // 2. Sun's position
-    val d = julianDate - 2451545.0
-    val q = fixAngle(280.459 + 0.98564736 * d)
-    val g = fixAngle(357.529 + 0.98560028 * d)
-    val l = fixAngle(q + 1.915 * sin(degToRad(g)) + 0.020 * sin(degToRad(2.0 * g)))
-
-    val e = 23.439 - 0.00000036 * d
-    val raDeg = fixAngle(radToDeg(atan2(cos(degToRad(e)) * sin(degToRad(l)), cos(degToRad(l)))))
-    val ra = raDeg / 15.0
-    val declination = radToDeg(asin(sin(degToRad(e)) * sin(degToRad(l))))
-
-    // 3. Equation of time (in hours)
-    var eqOfTime = (q / 15.0) - ra
-    while (eqOfTime > 12.0) eqOfTime -= 24.0
-    while (eqOfTime < -12.0) eqOfTime += 24.0
-
-    // 4. Solar Noon (Local time)
-    val solarNoon = fixHour(12.0 + timezoneOffsetHours - (lng / 15.0) - eqOfTime)
+    // 2. Solar Noon (Local time)
+    val noonPos = getSunPosition(baseJd + 0.5)
+    val solarNoon = fixHour(12.0 + timezoneOffsetHours - (lng / 15.0) - noonPos.equationOfTime)
     val dhuhrTime = solarNoon + (method.dhuhrMinutesAdjustment / 60.0)
 
-    // 5. Sunrise & Sunset (Horizon refraction + semi-diameter: 0.8333 deg)
+    // 3. Sunrise & Sunset (Horizon angle = 0.8333 deg)
     val sunHorizonAngle = 0.8333
-    val sunriseSunsetHourAngle = calculateHourAngle(lat, declination, sunHorizonAngle)
+    val srPos = getSunPosition(baseJd + 6.0 / 24.0)
+    val srHA = calculateHourAngle(lat, srPos.declination, sunHorizonAngle)
+    val sunrise = if (srHA.isNaN()) solarNoon - 6.0 else solarNoon - srHA
 
-    val sunrise = if (sunriseSunsetHourAngle.isNaN()) solarNoon - 6.0 else solarNoon - sunriseSunsetHourAngle
-    val sunset = if (sunriseSunsetHourAngle.isNaN()) solarNoon + 6.0 else solarNoon + sunriseSunsetHourAngle
+    val ssPos = getSunPosition(baseJd + 18.0 / 24.0)
+    val ssHA = calculateHourAngle(lat, ssPos.declination, sunHorizonAngle)
+    val sunset = if (ssHA.isNaN()) solarNoon + 6.0 else solarNoon + ssHA
 
-    // 6. Fajr
-    val fajrHourAngle = calculateHourAngle(lat, declination, method.fajrAngle)
-    val fajr = if (fajrHourAngle.isNaN()) solarNoon - 7.5 else solarNoon - fajrHourAngle
+    // 4. Fajr
+    val fajrPos = getSunPosition(baseJd + 4.5 / 24.0)
+    val fajrHA = calculateHourAngle(lat, fajrPos.declination, method.fajrAngle)
+    val fajr = if (fajrHA.isNaN()) solarNoon - 7.5 else solarNoon - fajrHA
 
-    // 7. Asr (Shadow length = t + tan(|lat - dec|))
-    val shadowLen = asrJuristic.shadowFactor + tan(degToRad(abs(lat - declination)))
+    // 5. Asr
+    val asrPos = getSunPosition(baseJd + 15.0 / 24.0)
+    val shadowLen = asrJuristic.shadowFactor + tan(degToRad(abs(lat - asrPos.declination)))
     val asrAltitude = radToDeg(atan(1.0 / shadowLen))
-    val asrHourAngle = calculateHourAngle(lat, declination, -asrAltitude)
-    val asr = if (asrHourAngle.isNaN()) solarNoon + 3.25 else solarNoon + asrHourAngle
+    val asrHA = calculateHourAngle(lat, asrPos.declination, -asrAltitude)
+    val asr = if (asrHA.isNaN()) solarNoon + 3.25 else solarNoon + asrHA
 
-    // 8. Isha
+    // 6. Isha
     val isha = if (method.ishaIntervalMinutes != null) {
       sunset + (method.ishaIntervalMinutes / 60.0)
     } else {
-      val ishaHourAngle = calculateHourAngle(lat, declination, method.ishaAngle)
-      if (ishaHourAngle.isNaN()) solarNoon + 7.5 else solarNoon + ishaHourAngle
+      val ishaPos = getSunPosition(baseJd + 19.5 / 24.0)
+      val ishaHA = calculateHourAngle(lat, ishaPos.declination, method.ishaAngle)
+      if (ishaHA.isNaN()) solarNoon + 7.5 else solarNoon + ishaHA
     }
 
     return CalculatedTimes(

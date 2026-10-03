@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -117,6 +121,9 @@ fun TasbeehDialog(
     }
   }
 
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -126,108 +133,15 @@ fun TasbeehDialog(
       color = MaterialTheme.colorScheme.surface,
       tonalElevation = 8.dp,
       modifier = Modifier
-        .fillMaxWidth(0.95f)
-        .heightIn(max = 760.dp)
-        .padding(horizontal = 8.dp, vertical = 16.dp)
+        .fillMaxWidth(if (isLandscape) 0.92f else 0.95f)
+        .widthIn(max = if (isLandscape) 720.dp else 480.dp)
+        .heightIn(max = if (isLandscape) 380.dp else 760.dp)
+        .padding(horizontal = 8.dp, vertical = if (isLandscape) 6.dp else 16.dp)
         .testTag("tasbeeh_dialog")
     ) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-      ) {
-        // 1. Top Header Row (Title, Sound, Vibration, Close)
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-              modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-              contentAlignment = Alignment.Center
-            ) {
-              Icon(
-                painter = painterResource(id = R.drawable.ic_tasbeeh),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-              )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-              Text(
-                text = AppLanguageHelper.getString("tasbeeh_counter", appLanguage),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-              )
-              Text(
-                text = AppLanguageHelper.getString("tasbeeh_counter_sub", appLanguage),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-              )
-            }
-          }
-
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            // Vibration Toggle
-            IconButton(
-              onClick = {
-                val newState = !vibrationEnabled
-                vibrationEnabled = newState
-                TasbeehPreferences.setVibrationEnabled(context, newState)
-              },
-              modifier = Modifier.size(36.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.Vibration,
-                contentDescription = AppLanguageHelper.getString("vibration", appLanguage),
-                tint = if (vibrationEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(20.dp)
-              )
-            }
-
-            // Sound Toggle
-            IconButton(
-              onClick = {
-                val newState = !soundEnabled
-                soundEnabled = newState
-                TasbeehPreferences.setSoundEnabled(context, newState)
-              },
-              modifier = Modifier.size(36.dp)
-            ) {
-              Icon(
-                imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                contentDescription = AppLanguageHelper.getString("sound", appLanguage),
-                tint = if (soundEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(20.dp)
-              )
-            }
-
-            // Close Dialog
-            IconButton(
-              onClick = onDismiss,
-              modifier = Modifier.size(36.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = AppLanguageHelper.getString("close", appLanguage),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-              )
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 2. Dhikr Selection Card
+      // Reusable Dhikr Card
+      @Composable
+      fun DhikrSelectionCard() {
         Card(
           shape = RoundedCornerShape(18.dp),
           colors = CardDefaults.cardColors(
@@ -245,7 +159,7 @@ fun TasbeehDialog(
           Column(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(16.dp),
+              .padding(if (isLandscape) 12.dp else 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
             Row(
@@ -274,18 +188,18 @@ fun TasbeehDialog(
               )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
               text = currentDhikr.arabic,
-              style = MaterialTheme.typography.headlineSmall,
+              style = if (isLandscape) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary,
               textAlign = TextAlign.Center,
               modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             val meaningText = when (appLanguage) {
               "bn" -> "${currentDhikr.transliteration} • ${currentDhikr.meaningBn}"
@@ -295,7 +209,7 @@ fun TasbeehDialog(
 
             Text(
               text = meaningText,
-              style = MaterialTheme.typography.bodyMedium,
+              style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,
               maxLines = 2,
@@ -304,7 +218,6 @@ fun TasbeehDialog(
           }
         }
 
-        // Dhikr selection Dropdown Menu
         DropdownMenu(
           expanded = showDhikrPicker,
           onDismissRequest = { showDhikrPicker = false }
@@ -338,10 +251,11 @@ fun TasbeehDialog(
             )
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 3. Target Chips Selector (33, 99, 100, 1000, Free/∞)
+      // Reusable Target Chips
+      @Composable
+      fun TargetChipsRow() {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -367,15 +281,16 @@ fun TasbeehDialog(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                 color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(vertical = 8.dp)
+                modifier = Modifier.padding(vertical = if (isLandscape) 6.dp else 8.dp)
               )
             }
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // 4. Large Interactive Tasbeeh Circular Tap Button
+      // Reusable Tap Button
+      @Composable
+      fun CircularTapButton(isLandscapeMode: Boolean) {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
         val scale by animateFloatAsState(
@@ -390,10 +305,15 @@ fun TasbeehDialog(
           1f
         }
 
+        val btnSize = if (isLandscapeMode) 200.dp else 230.dp
+        val ringSize = if (isLandscapeMode) 190.dp else 220.dp
+        val innerSize = if (isLandscapeMode) 160.dp else 190.dp
+        val fontSp = if (isLandscapeMode) 46.sp else 54.sp
+
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
-            .size(230.dp)
+            .size(btnSize)
             .scale(scale)
             .clip(CircleShape)
             .background(
@@ -417,20 +337,18 @@ fun TasbeehDialog(
             }
             .testTag("tasbeeh_tap_button")
         ) {
-          // Circular Progress Track
           CircularProgressIndicator(
             progress = { progress },
-            modifier = Modifier.size(220.dp),
-            strokeWidth = 10.dp,
+            modifier = Modifier.size(ringSize),
+            strokeWidth = if (isLandscapeMode) 8.dp else 10.dp,
             color = MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
           )
 
-          // Inner Decorative Bead Ring
           Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-              .size(190.dp)
+              .size(innerSize)
               .clip(CircleShape)
               .background(
                 Brush.verticalGradient(
@@ -450,7 +368,7 @@ fun TasbeehDialog(
               Text(
                 text = count.toString(),
                 style = MaterialTheme.typography.displayLarge.copy(
-                  fontSize = 54.sp,
+                  fontSize = fontSp,
                   fontWeight = FontWeight.Bold
                 ),
                 color = MaterialTheme.colorScheme.onSurface
@@ -470,16 +388,16 @@ fun TasbeehDialog(
             }
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // 5. Stat Badges (Rounds & Total Dhikr & Manual +/- Controls)
+      // Reusable Stats & Reset Row
+      @Composable
+      fun StatsControlsRow() {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          // Decrement -1 Button (for accidental tap)
           OutlinedIconButton(
             onClick = {
               val newC = TasbeehPreferences.decrement(context)
@@ -488,7 +406,7 @@ fun TasbeehDialog(
             },
             enabled = count > 0,
             modifier = Modifier
-              .size(44.dp)
+              .size(40.dp)
               .testTag("tasbeeh_decrement_button")
           ) {
             Icon(
@@ -498,7 +416,6 @@ fun TasbeehDialog(
             )
           }
 
-          // Rounds Chip
           Card(
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(
@@ -506,24 +423,23 @@ fun TasbeehDialog(
             )
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
               verticalAlignment = Alignment.CenterVertically
             ) {
               Text(
                 text = "${AppLanguageHelper.getString("rounds", appLanguage)}: ",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
               Text(
                 text = "$roundCount",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
               )
             }
           }
 
-          // Total Count Chip
           Card(
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(
@@ -531,28 +447,27 @@ fun TasbeehDialog(
             )
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
               verticalAlignment = Alignment.CenterVertically
             ) {
               Text(
                 text = "${AppLanguageHelper.getString("total_dhikr", appLanguage)}: ",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
               Text(
                 text = "$totalCount",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
               )
             }
           }
 
-          // Reset Button
           OutlinedIconButton(
             onClick = { showResetConfirmDialog = true },
             modifier = Modifier
-              .size(44.dp)
+              .size(40.dp)
               .testTag("tasbeeh_reset_button")
           ) {
             Icon(
@@ -562,10 +477,98 @@ fun TasbeehDialog(
             )
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(18.dp))
+      // Reusable Header Row
+      @Composable
+      fun HeaderRow() {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+              modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+              contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                painter = painterResource(id = R.drawable.ic_tasbeeh),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+              )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+              Text(
+                text = AppLanguageHelper.getString("tasbeeh_counter", appLanguage),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Text(
+                text = AppLanguageHelper.getString("tasbeeh_counter_sub", appLanguage),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
 
-        // 6. "Add Widget to Home Screen" Button
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+              onClick = {
+                val newState = !vibrationEnabled
+                vibrationEnabled = newState
+                TasbeehPreferences.setVibrationEnabled(context, newState)
+              },
+              modifier = Modifier.size(34.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.Vibration,
+                contentDescription = AppLanguageHelper.getString("vibration", appLanguage),
+                tint = if (vibrationEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+
+            IconButton(
+              onClick = {
+                val newState = !soundEnabled
+                soundEnabled = newState
+                TasbeehPreferences.setSoundEnabled(context, newState)
+              },
+              modifier = Modifier.size(34.dp)
+            ) {
+              Icon(
+                imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                contentDescription = AppLanguageHelper.getString("sound", appLanguage),
+                tint = if (soundEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+
+            IconButton(
+              onClick = onDismiss,
+              modifier = Modifier.size(34.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = AppLanguageHelper.getString("close", appLanguage),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+          }
+        }
+      }
+
+      // Reusable Add Widget Button
+      @Composable
+      fun AddWidgetButton() {
         Button(
           onClick = {
             val pinned = TasbeehPreferences.requestPinWidget(context)
@@ -585,7 +588,7 @@ fun TasbeehDialog(
           },
           modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
+            .heightIn(min = 44.dp)
             .testTag("add_widget_button"),
           shape = RoundedCornerShape(14.dp),
           colors = ButtonDefaults.buttonColors(
@@ -595,16 +598,73 @@ fun TasbeehDialog(
           Icon(
             imageVector = Icons.Default.Widgets,
             contentDescription = null,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.onPrimary
           )
-          Spacer(modifier = Modifier.width(10.dp))
+          Spacer(modifier = Modifier.width(8.dp))
           Text(
             text = AppLanguageHelper.getString("add_widget_to_home", appLanguage),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onPrimary
           )
+        }
+      }
+
+      if (isLandscape) {
+        // Landscape Mode: Side-by-Side Dual-Pane Layout
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          // Left Pane: Controls, Dhikr, Target Chips, Stats, Widget button
+          Column(
+            modifier = Modifier
+              .weight(1.15f)
+              .fillMaxHeight()
+              .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            HeaderRow()
+            DhikrSelectionCard()
+            TargetChipsRow()
+            StatsControlsRow()
+            AddWidgetButton()
+          }
+
+          // Right Pane: Prominent Tap Button
+          Box(
+            modifier = Modifier
+              .weight(0.85f)
+              .fillMaxHeight(),
+            contentAlignment = Alignment.Center
+          ) {
+            CircularTapButton(isLandscapeMode = true)
+          }
+        }
+      } else {
+        // Portrait Mode: Single Centered Vertical Column
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+          horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+          HeaderRow()
+          Spacer(modifier = Modifier.height(14.dp))
+          DhikrSelectionCard()
+          Spacer(modifier = Modifier.height(14.dp))
+          TargetChipsRow()
+          Spacer(modifier = Modifier.height(20.dp))
+          CircularTapButton(isLandscapeMode = false)
+          Spacer(modifier = Modifier.height(18.dp))
+          StatsControlsRow()
+          Spacer(modifier = Modifier.height(18.dp))
+          AddWidgetButton()
         }
       }
     }

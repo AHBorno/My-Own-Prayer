@@ -3,11 +3,15 @@ package com.example.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -29,9 +33,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,8 +58,12 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
@@ -63,11 +73,15 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.Bedtime
@@ -79,6 +93,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -100,6 +115,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -113,6 +130,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,6 +146,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -165,6 +184,8 @@ fun PrayerScreen(
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
 
@@ -184,6 +205,7 @@ fun PrayerScreen(
   val coroutineScope = rememberCoroutineScope()
 
   // Modal dialog states
+  var showSettingsScreen by remember { mutableStateOf(false) }
   var showCityDialog by remember { mutableStateOf(false) }
   var showQiblaCompass by remember { mutableStateOf(false) }
   var showTasbeehDialog by remember { mutableStateOf(false) }
@@ -192,10 +214,74 @@ fun PrayerScreen(
   var showLanguageDialog by remember { mutableStateOf(false) }
   var showHijriCalendarDialog by remember { mutableStateOf(false) }
   var showImportantPrayersDialog by remember { mutableStateOf(false) }
+  var showFeatureTipsDialog by remember { mutableStateOf(false) }
+  var showMosqueFinderDialog by remember { mutableStateOf(false) }
 
   androidx.compose.runtime.LaunchedEffect(uiState.showTasbeehDialog) {
     if (uiState.showTasbeehDialog) {
       showTasbeehDialog = true
+      viewModel.closeTasbeeh()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showMosqueFinderDialog) {
+    if (uiState.showMosqueFinderDialog) {
+      showMosqueFinderDialog = true
+      viewModel.closeMosqueFinder()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showQiblaDialog) {
+    if (uiState.showQiblaDialog) {
+      showQiblaCompass = true
+      viewModel.closeQibla()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showHijriDialog) {
+    if (uiState.showHijriDialog) {
+      showHijriCalendarDialog = true
+      viewModel.closeHijri()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showImportantPrayersDialog) {
+    if (uiState.showImportantPrayersDialog) {
+      showImportantPrayersDialog = true
+      viewModel.closeImportantPrayers()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showCustomSoundDialog) {
+    if (uiState.showCustomSoundDialog) {
+      showCustomAlertSoundDialog = true
+      viewModel.closeCustomSound()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showLanguageDialog) {
+    if (uiState.showLanguageDialog) {
+      showLanguageDialog = true
+      viewModel.closeLanguage()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showFeatureTipsDialog) {
+    if (uiState.showFeatureTipsDialog) {
+      showFeatureTipsDialog = true
+      viewModel.closeFeatureTips()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showBugReportDialog) {
+    if (uiState.showBugReportDialog) {
+      viewModel.closeBugReport()
+      try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://forms.gle/kCME696PmqznV4LY8")).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+      } catch (_: Exception) {}
     }
   }
 
@@ -269,6 +355,20 @@ fun PrayerScreen(
     }
   }
 
+  // If user navigated to Settings, render the dedicated SettingsScreen interface
+  if (showSettingsScreen) {
+    SettingsScreen(
+      currentLanguage = uiState.appLanguage,
+      currentTheme = uiState.appTheme,
+      isDataSaverEnabled = uiState.isDataSaverEnabled,
+      onLanguageSelected = { lang -> viewModel.setLanguage(lang) },
+      onThemeSelected = { theme -> viewModel.setTheme(theme) },
+      onDataSaverToggled = { enabled -> viewModel.setDataSaverEnabled(enabled) },
+      onBack = { showSettingsScreen = false }
+    )
+    return
+  }
+
   ModalNavigationDrawer(
     drawerState = drawerState,
     gesturesEnabled = true,
@@ -279,6 +379,13 @@ fun PrayerScreen(
       ) {
         PrayerSideMenuContent(
           uiState = uiState,
+          onOpenSettings = {
+            coroutineScope.launch { drawerState.close() }
+            showSettingsScreen = true
+          },
+          onToggleDataSaver = { enabled ->
+            viewModel.setDataSaverEnabled(enabled)
+          },
           onOpenLanguage = {
             coroutineScope.launch { drawerState.close() }
             showLanguageDialog = true
@@ -308,6 +415,10 @@ fun PrayerScreen(
             coroutineScope.launch { drawerState.close() }
             showQiblaCompass = true
           },
+          onOpenMosqueFinder = {
+            coroutineScope.launch { drawerState.close() }
+            showMosqueFinderDialog = true
+          },
           onOpenHijriCalendar = {
             coroutineScope.launch { drawerState.close() }
             showHijriCalendarDialog = true
@@ -327,6 +438,10 @@ fun PrayerScreen(
           onOpenTasbeeh = {
             coroutineScope.launch { drawerState.close() }
             showTasbeehDialog = true
+          },
+          onOpenFeatureTips = {
+            coroutineScope.launch { drawerState.close() }
+            showFeatureTipsDialog = true
           },
           onCheckUpdates = {
             coroutineScope.launch { drawerState.close() }
@@ -383,18 +498,38 @@ fun PrayerScreen(
             }
           },
           title = {
-            Column(modifier = Modifier.padding(end = 4.dp)) {
-              Text(
-                text = "My Own Prayer", // App Name MUST NEVER CHANGE
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              AnimatedDateHeader(
-                appLanguage = uiState.appLanguage,
-                onDateClick = { showHijriCalendarDialog = true }
-              )
+            if (isLandscape) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(end = 4.dp)
+              ) {
+                Text(
+                  text = "My Own Prayer", // App Name MUST NEVER CHANGE
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                AnimatedDateHeader(
+                  appLanguage = uiState.appLanguage,
+                  onDateClick = { showHijriCalendarDialog = true }
+                )
+              }
+            } else {
+              Column(modifier = Modifier.padding(end = 4.dp)) {
+                Text(
+                  text = "My Own Prayer", // App Name MUST NEVER CHANGE
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                AnimatedDateHeader(
+                  appLanguage = uiState.appLanguage,
+                  onDateClick = { showHijriCalendarDialog = true }
+                )
+              }
             }
           },
           actions = {
@@ -515,580 +650,178 @@ fun PrayerScreen(
             .fillMaxSize()
             .testTag("pull_to_refresh_box")
         ) {
-          LazyColumn(
-            modifier = Modifier
-              .fillMaxSize()
-              .widthIn(max = 640.dp)
-              .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-          ) {
-            // Immediate Internet Reconnection Banner: shows user that timings were just updated via cloud API
-            if (uiState.justUpdatedFromInternet) {
-              item(key = "internet_restored_banner") {
-                Card(
-                  colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                  ),
-                  shape = RoundedCornerShape(16.dp),
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("internet_restored_banner")
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.CloudDone,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(24.dp)
+          val uriHandler = LocalUriHandler.current
+          if (isLandscape) {
+            Row(
+              modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+              horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+              // Left Column (Overview, Banners, Hero Card, Ramadan, Solar Times)
+              LazyColumn(
+                modifier = Modifier
+                  .weight(0.44f)
+                  .fillMaxHeight()
+                  .testTag("landscape_left_pane"),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+              ) {
+                prayerStatusBannersSection(
+                  uiState = uiState,
+                  hasLocationPermission = hasLocationPermission,
+                  hasNotificationPermission = hasNotificationPermission,
+                  onGrantLocation = {
+                    locationPermissionLauncher.launch(
+                      arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                      )
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                      text = AppLanguageHelper.getString("internet_restored_updated", uiState.appLanguage),
-                      style = MaterialTheme.typography.bodyMedium,
-                      fontWeight = FontWeight.SemiBold,
-                      color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                  }
-                }
+                  },
+                  onGrantNotification = {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  },
+                  onOpenUpdateDialog = { viewModel.openUpdateDialog() },
+                  onDownloadApk = { url, name ->
+                    AppUpdateManager.startApkDownload(context, url, name)
+                  },
+                  onOpenUri = { url -> uriHandler.openUri(url) }
+                )
+                prayerHeroSection(
+                  uiState = uiState,
+                  countdownFlow = viewModel.countdownText,
+                  onOpenQibla = { showQiblaCompass = true }
+                )
+                prayerRamadanSection(
+                  uiState = uiState,
+                  onToggleSuhoor = { viewModel.toggleSuhoorNotification(it) },
+                  onToggleIftar = { viewModel.toggleIftarNotification(it) }
+                )
+                prayerSolarTimesSection(uiState = uiState)
               }
-            } else if (!uiState.isOnline) {
-              // Offline status information notice: informs users that offline solar calculations are active and will instantly refresh on internet
-              item(key = "offline_status_hint_card") {
-                Card(
-                  colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                  ),
-                  shape = RoundedCornerShape(14.dp),
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("offline_status_card")
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.CloudOff,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(
-                        text = AppLanguageHelper.getString("offline_mode_badge", uiState.appLanguage),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                      )
-                      Text(
-                        text = AppLanguageHelper.getString("offline_mode_hint", uiState.appLanguage),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                      )
+
+              // Right Column (Obligatory, Voluntary, Forbidden, Battery, Testing, Footer)
+              LazyColumn(
+                modifier = Modifier
+                  .weight(0.56f)
+                  .fillMaxHeight()
+                  .testTag("landscape_right_pane"),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+              ) {
+                prayerObligatorySection(
+                  uiState = uiState,
+                  onTogglePrayer = onTogglePrayer
+                )
+                prayerVoluntarySection(
+                  uiState = uiState,
+                  onTogglePrayer = onTogglePrayer,
+                  onOpenImportantPrayers = { showImportantPrayersDialog = true }
+                )
+                prayerForbiddenSection(
+                  uiState = uiState,
+                  onToggleForbidden = onToggleForbidden
+                )
+                prayerBatterySection(uiState = uiState)
+                prayerTestingSection(
+                  uiState = uiState,
+                  onTriggerTestNotification = { viewModel.triggerImmediateTestNotification() },
+                  onScheduleTestAlarm = { viewModel.scheduleTestAlarm(it) },
+                  onTogglePreviewMode = { viewModel.togglePreviewCloseMode() }
+                )
+                prayerFooterSection(
+                  uiState = uiState,
+                  onCheckUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                  onSupportWorks = {
+                    try {
+                      uriHandler.openUri("https://bhokto.com.bd/pay/thequransite")
+                    } catch (e: Exception) {
+                      android.util.Log.e("PrayerScreen", "Error opening support url", e)
                     }
+                  },
+                  onOpenQuranSite = {
+                    uriHandler.openUri("https://the-quran-site.blogspot.com")
                   }
-                }
+                )
               }
             }
-
-            // Location Permission Alert (if user denied or hasn't granted location)
-            if (!hasLocationPermission) {
-              item(key = "location_permission_alert") {
-                Card(
-                  colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                  ),
-                  shape = RoundedCornerShape(16.dp),
-                  modifier = Modifier.fillMaxWidth()
-                ) {
-                  Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.LocationOn,
-                      contentDescription = "Location permission alert",
-                      tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                      modifier = Modifier.size(32.dp)
+          } else {
+            // Portrait mode: centered single column layout
+            LazyColumn(
+              modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .padding(horizontal = 16.dp),
+              contentPadding = PaddingValues(vertical = 12.dp),
+              verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+              prayerStatusBannersSection(
+                uiState = uiState,
+                hasLocationPermission = hasLocationPermission,
+                hasNotificationPermission = hasNotificationPermission,
+                onGrantLocation = {
+                  locationPermissionLauncher.launch(
+                    arrayOf(
+                      Manifest.permission.ACCESS_FINE_LOCATION,
+                      Manifest.permission.ACCESS_COARSE_LOCATION
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(
-                        text = AppLanguageHelper.getString("gps_location_access", uiState.appLanguage),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                      )
-                      Text(
-                        text = AppLanguageHelper.getString("gps_permission_desc", uiState.appLanguage),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                      )
-                      Spacer(modifier = Modifier.height(8.dp))
-                      Button(
-                        onClick = {
-                          locationPermissionLauncher.launch(
-                            arrayOf(
-                              Manifest.permission.ACCESS_FINE_LOCATION,
-                              Manifest.permission.ACCESS_COARSE_LOCATION
-                            )
-                          )
-                        },
-                        modifier = Modifier.testTag("grant_location_permission_button")
-                      ) {
-                        Text(AppLanguageHelper.getString("enable_gps_button", uiState.appLanguage))
-                      }
-                    }
-                  }
-                }
-              }
-            }
-
-            // Notification Permission Alert
-            if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-              item(key = "notification_permission_alert") {
-                Card(
-                  colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                  ),
-                  shape = RoundedCornerShape(16.dp),
-                  modifier = Modifier.fillMaxWidth()
-                ) {
-                  Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Notifications,
-                      contentDescription = "Notification alert",
-                      tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                      modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(
-                        text = AppLanguageHelper.getString("notif_permission_needed", uiState.appLanguage),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                      )
-                      Text(
-                        text = AppLanguageHelper.getString("notif_permission_desc", uiState.appLanguage),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                      )
-                      Spacer(modifier = Modifier.height(8.dp))
-                      Button(
-                        onClick = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                        modifier = Modifier.testTag("grant_permission_button")
-                      ) {
-                        Text(AppLanguageHelper.getString("grant_permission", uiState.appLanguage))
-                      }
-                    }
-                  }
-                }
-              }
-            }
-
-            // Available App Update Alert Banner
-            if (uiState.appUpdateInfo?.hasUpdate == true) {
-              val updateInfo = uiState.appUpdateInfo!!
-              item(key = "app_update_available_banner") {
-                val uriHandler = LocalUriHandler.current
-                Card(
-                  colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                  ),
-                  shape = RoundedCornerShape(16.dp),
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { viewModel.openUpdateDialog() }
-                    .testTag("app_update_banner")
-                ) {
-                  Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.SystemUpdate,
-                      contentDescription = "Update available",
-                      tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                      modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(
-                        text = "${AppLanguageHelper.getString("update_available_title", uiState.appLanguage)} (v${updateInfo.latestVersionName})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                      )
-                      Text(
-                        text = AppLanguageHelper.getString("update_available_desc", uiState.appLanguage),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                      )
-                      Spacer(modifier = Modifier.height(8.dp))
-                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                          onClick = {
-                            if (updateInfo.apkDownloadUrl != null) {
-                              AppUpdateManager.startApkDownload(
-                                context,
-                                updateInfo.apkDownloadUrl,
-                                updateInfo.apkFileName
-                              )
-                            } else {
-                              uriHandler.openUri(updateInfo.htmlUrl)
-                            }
-                          },
-                          modifier = Modifier.testTag("banner_download_update_button")
-                        ) {
-                          Text(AppLanguageHelper.getString("update_now", uiState.appLanguage))
-                        }
-                        OutlinedButton(
-                          onClick = { viewModel.openUpdateDialog() }
-                        ) {
-                          Text(AppLanguageHelper.getString("view_notes", uiState.appLanguage))
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-
-            // Hero Card: Current/Next Prayer & Live Countdown (with Qibla button click)
-            item(key = "hero_card") {
-              NextPrayerHeroCard(
-                currentPrayer = uiState.currentPrayer,
-                activeForbiddenTime = uiState.activeForbiddenTime,
-                nextPrayer = uiState.nextPrayer,
-                isCloseToNextPrayer = uiState.isCloseToNextPrayer,
-                countdownText = uiState.countdownText,
+                  )
+                },
+                onGrantNotification = {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                },
+                onOpenUpdateDialog = { viewModel.openUpdateDialog() },
+                onDownloadApk = { url, name ->
+                  AppUpdateManager.startApkDownload(context, url, name)
+                },
+                onOpenUri = { url -> uriHandler.openUri(url) }
+              )
+              prayerHeroSection(
+                uiState = uiState,
                 countdownFlow = viewModel.countdownText,
-                cityName = uiState.currentCity.displayName,
-                cityLocation = uiState.currentCity,
-                appLanguage = uiState.appLanguage,
                 onOpenQibla = { showQiblaCompass = true }
               )
-            }
-
-            // Section Title: Obligatory Prayers
-            item(key = "obligatory_section_header") {
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Text(
-                  text = AppLanguageHelper.getString("obligatory_prayers_title", uiState.appLanguage),
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  modifier = Modifier.weight(1f, fill = false),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                  text = AppLanguageHelper.getString("tap_bell_hint", uiState.appLanguage),
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-            }
-
-            // Obligatory prayer list items (Fajr, Dhuhr, Asr, Maghrib, Isha)
-            items(
-              items = uiState.prayers,
-              key = { "obligatory_${it.type.name}" },
-              contentType = { "prayer_row" }
-            ) { prayerItem ->
-              PrayerRowCard(
-                prayer = prayerItem,
-                appLanguage = uiState.appLanguage,
-                onToggleNotification = onTogglePrayer
+              prayerObligatorySection(
+                uiState = uiState,
+                onTogglePrayer = onTogglePrayer
               )
-            }
-
-            // RAMADAN IFTAR & SUHOOR SECTION
-            // Appears automatically 1 day before Ramadan and during Ramadan; disappears on the last day of Ramadan
-            if (uiState.isRamadanSeason || uiState.previewRamadanMode) {
-              uiState.ramadanTiming?.let { timing ->
-                item(key = "ramadan_iftar_suhoor_section") {
-                  RamadanIftarSuhoorCard(
-                    ramadanTiming = timing,
-                    appLanguage = uiState.appLanguage,
-                    onToggleSuhoorNotification = { viewModel.toggleSuhoorNotification(it) },
-                    onToggleIftarNotification = { viewModel.toggleIftarNotification(it) }
-                  )
-                }
-              }
-            }
-
-            // SEPARATE SECTION: SOLAR EVENTS (SUNRISE & SUNSET)
-            item(key = "solar_times_card") {
-              SolarTimesCard(
-                solarTimes = uiState.solarTimes,
-                appLanguage = uiState.appLanguage
+              prayerRamadanSection(
+                uiState = uiState,
+                onToggleSuhoor = { viewModel.toggleSuhoorNotification(it) },
+                onToggleIftar = { viewModel.toggleIftarNotification(it) }
               )
-            }
-
-            // Voluntary Prayers Section (Ishraq, Duha, Tahajjud)
-            if (uiState.voluntaryPrayers.isNotEmpty()) {
-              item(key = "voluntary_section_header") {
-                Column(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                ) {
-                  Text(
-                    text = AppLanguageHelper.getString("voluntary_prayers_title", uiState.appLanguage),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                  Text(
-                    text = AppLanguageHelper.getString("voluntary_prayers_subtitle", uiState.appLanguage),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-              }
-
-              items(
-                items = uiState.voluntaryPrayers,
-                key = { "voluntary_${it.type.name}" },
-                contentType = { "prayer_row" }
-              ) { prayerItem ->
-                PrayerRowCard(
-                  prayer = prayerItem,
-                  appLanguage = uiState.appLanguage,
-                  onToggleNotification = onTogglePrayer
-                )
-              }
-
-              // Important Special Prayers Card Banner
-              item(key = "important_prayers_banner") {
-                Card(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .clickable { showImportantPrayersDialog = true }
-                    .testTag("home_important_prayers_banner"),
-                  shape = RoundedCornerShape(16.dp),
-                  colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                  )
-                ) {
-                  Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Box(
-                      modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                      contentAlignment = Alignment.Center
-                    ) {
-                      Icon(
-                        imageVector = Icons.Default.MenuBook,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                      )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(
-                        text = AppLanguageHelper.getString("important_prayers", uiState.appLanguage),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                      )
-                      Spacer(modifier = Modifier.height(2.dp))
-                      Text(
-                        text = AppLanguageHelper.getString("important_prayers_sub", uiState.appLanguage),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                      )
-                    }
-                  }
-                }
-              }
-            }
-
-            // FORBIDDEN PRAYER TIMES SECTION (RED THEME)
-            item(key = "forbidden_times_card") {
-              ForbiddenPrayerTimesCard(
-                forbiddenTimes = uiState.forbiddenTimes,
-                appLanguage = uiState.appLanguage,
-                onToggleNotification = onToggleForbidden
+              prayerSolarTimesSection(uiState = uiState)
+              prayerVoluntarySection(
+                uiState = uiState,
+                onTogglePrayer = onTogglePrayer,
+                onOpenImportantPrayers = { showImportantPrayersDialog = true }
               )
-            }
-
-            // Battery Architecture Explanation Card
-            item(key = "battery_architecture_card") {
-              BatteryArchitectureCard(
-                syncSource = uiState.syncSource,
-                lastSynced = uiState.lastSyncedFormatted,
-                appLanguage = uiState.appLanguage
+              prayerForbiddenSection(
+                uiState = uiState,
+                onToggleForbidden = onToggleForbidden
               )
-            }
-
-            // Testing & Verification Section
-            item(key = "testing_verification_card") {
-              Card(
-                colors = CardDefaults.cardColors(
-                  containerColor = MaterialTheme.colorScheme.surface
-                ),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(top = 8.dp)
-              ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                      imageVector = Icons.Outlined.Shield,
-                      contentDescription = "Test notifications",
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                      text = AppLanguageHelper.getString("verify_notif_title", uiState.appLanguage),
-                      style = MaterialTheme.typography.titleSmall,
-                      fontWeight = FontWeight.Bold
-                    )
+              prayerBatterySection(uiState = uiState)
+              prayerTestingSection(
+                uiState = uiState,
+                onTriggerTestNotification = { viewModel.triggerImmediateTestNotification() },
+                onScheduleTestAlarm = { viewModel.scheduleTestAlarm(it) },
+                onTogglePreviewMode = { viewModel.togglePreviewCloseMode() }
+              )
+              prayerFooterSection(
+                uiState = uiState,
+                onCheckUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                onSupportWorks = {
+                  try {
+                    uriHandler.openUri("https://bhokto.com.bd/pay/thequransite")
+                  } catch (e: Exception) {
+                    android.util.Log.e("PrayerScreen", "Error opening support url", e)
                   }
-                  Spacer(modifier = Modifier.height(6.dp))
-                  Text(
-                    text = AppLanguageHelper.getString("verify_notif_desc", uiState.appLanguage),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                  )
-                  Spacer(modifier = Modifier.height(12.dp))
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                  ) {
-                    Button(
-                      onClick = { viewModel.triggerImmediateTestNotification() },
-                      modifier = Modifier
-                        .weight(1f)
-                        .testTag("test_notif_button")
-                    ) {
-                      Text(AppLanguageHelper.getString("instant_alert_btn", uiState.appLanguage), fontSize = 13.sp)
-                    }
-                    OutlinedButton(
-                      onClick = { viewModel.scheduleTestAlarm(10) },
-                      modifier = Modifier
-                        .weight(1f)
-                        .testTag("test_alarm_button")
-                    ) {
-                      Text(AppLanguageHelper.getString("alarm_10s_btn", uiState.appLanguage), fontSize = 13.sp)
-                    }
-                  }
-                  Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                    onClick = { viewModel.togglePreviewCloseMode() },
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .testTag("test_toggle_preview_mode_button")
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Refresh,
-                      contentDescription = null,
-                      modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                      AppLanguageHelper.getString(
-                        if (uiState.isPreviewCloseMode) "reset_realtime_mode" else "test_flip_mode",
-                        uiState.appLanguage
-                      ),
-                      fontSize = 13.sp
-                    )
-                  }
-
-
+                },
+                onOpenQuranSite = {
+                  uriHandler.openUri("https://the-quran-site.blogspot.com")
                 }
-              }
-            }
-
-            // Copyright & Creator Attribution at Bottom
-            item(key = "footer_attribution") {
-              val uriHandler = LocalUriHandler.current
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(top = 16.dp, bottom = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-              ) {
-                Text(
-                  text = "The Quran Site",
-                  style = MaterialTheme.typography.bodyMedium.copy(
-                    textDecoration = TextDecoration.Underline
-                  ),
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier
-                    .clickable {
-                      uriHandler.openUri("https://the-quran-site.blogspot.com")
-                    }
-                    .padding(4.dp)
-                    .testTag("the_quran_site_link")
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                  text = "© Ashiqul Haque Borno",
-                  style = MaterialTheme.typography.labelMedium,
-                  fontWeight = FontWeight.Medium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier
-                    .padding(2.dp)
-                    .testTag("copyright_text")
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                  text = "Version ${BuildConfig.VERSION_NAME}",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier
-                    .clickable {
-                      viewModel.checkForAppUpdates(silent = false)
-                    }
-                    .padding(4.dp)
-                    .testTag("app_version_text")
-                )
-                Text(
-                  text = AppLanguageHelper.getString("check_updates", uiState.appLanguage),
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier
-                    .clickable {
-                      viewModel.checkForAppUpdates(silent = false)
-                    }
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                    .testTag("check_for_updates_button")
-                )
-              }
+              )
             }
           }
         }
@@ -1182,11 +915,60 @@ fun PrayerScreen(
     )
   }
 
+  // Mosque Finder Dialog (Nearby Mosques, Offline Maps, Widget)
+  if (showMosqueFinderDialog) {
+    MosqueFinderDialog(
+      appLanguage = uiState.appLanguage,
+      onDismiss = { showMosqueFinderDialog = false }
+    )
+  }
+
   // Important Special Prayers (কিছু গুরুত্বপূর্ণ সালাত)
   if (showImportantPrayersDialog) {
     ImportantPrayersDialog(
       initialLanguage = uiState.appLanguage,
       onDismiss = { showImportantPrayersDialog = false }
+    )
+  }
+
+  // App Features & Daily Tips Dialog
+  if (showFeatureTipsDialog) {
+    FeatureTipsDialog(
+      currentLanguage = uiState.appLanguage,
+      onDismiss = { showFeatureTipsDialog = false },
+      onOpenFeature = { featureKey ->
+        showFeatureTipsDialog = false
+        when (featureKey) {
+          "QIBLA" -> showQiblaCompass = true
+          "HIJRI" -> showHijriCalendarDialog = true
+          "IMPORTANT_PRAYERS" -> showImportantPrayersDialog = true
+          "TASBEEH" -> showTasbeehDialog = true
+          "CUSTOM_SOUND" -> showCustomAlertSoundDialog = true
+          "LANGUAGES" -> showLanguageDialog = true
+          "BUG_REPORT" -> {
+            try {
+              val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://forms.gle/kCME696PmqznV4LY8")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              context.startActivity(intent)
+            } catch (_: Exception) {}
+          }
+          "SUPPORT_WORKS" -> {
+            try {
+              val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://bhokto.com.bd/pay/thequransite")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              context.startActivity(intent)
+            } catch (_: Exception) {}
+          }
+        }
+      },
+      onTriggerTip = { index ->
+        viewModel.triggerFeatureTipByIndex(index)
+      },
+      onTriggerNextDailyTip = {
+        viewModel.triggerNextFeatureTipNotification()
+      }
     )
   }
 
@@ -1196,6 +978,628 @@ fun PrayerScreen(
       updateInfo = uiState.appUpdateInfo!!,
       onDismiss = { viewModel.dismissUpdateDialog() }
     )
+  }
+}
+
+// ====================================================================
+// SECTION EXTENSIONS FOR ADAPTIVE PORTRAIT & LANDSCAPE DUAL-PANE LAYOUT
+// ====================================================================
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerStatusBannersSection(
+  uiState: PrayerUiState,
+  hasLocationPermission: Boolean,
+  hasNotificationPermission: Boolean,
+  onGrantLocation: () -> Unit,
+  onGrantNotification: () -> Unit,
+  onOpenUpdateDialog: () -> Unit,
+  onDownloadApk: (String, String?) -> Unit,
+  onOpenUri: (String) -> Unit
+) {
+  // Immediate Internet Reconnection Banner
+  if (uiState.justUpdatedFromInternet) {
+    item(key = "internet_restored_banner") {
+      Card(
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.primaryContainer
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("internet_restored_banner")
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = Icons.Default.CloudDone,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp)
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Text(
+            text = AppLanguageHelper.getString("internet_restored_updated", uiState.appLanguage),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer
+          )
+        }
+      }
+    }
+  } else if (!uiState.isOnline) {
+    item(key = "offline_status_hint_card") {
+      Card(
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+        ),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("offline_status_card")
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = Icons.Default.CloudOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(10.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = AppLanguageHelper.getString("offline_mode_badge", uiState.appLanguage),
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+              text = AppLanguageHelper.getString("offline_mode_hint", uiState.appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+            )
+          }
+        }
+      }
+    }
+  }
+
+  // Location Permission Alert
+  if (!hasLocationPermission) {
+    item(key = "location_permission_alert") {
+      Card(
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.tertiaryContainer
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          modifier = Modifier.padding(16.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = Icons.Default.LocationOn,
+            contentDescription = "Location permission alert",
+            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.size(32.dp)
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = AppLanguageHelper.getString("gps_location_access", uiState.appLanguage),
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+            Text(
+              text = AppLanguageHelper.getString("gps_permission_desc", uiState.appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+              onClick = onGrantLocation,
+              modifier = Modifier.testTag("grant_location_permission_button")
+            ) {
+              Text(AppLanguageHelper.getString("enable_gps_button", uiState.appLanguage))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Notification Permission Alert
+  if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    item(key = "notification_permission_alert") {
+      Card(
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.secondaryContainer
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          modifier = Modifier.padding(16.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = Icons.Default.Notifications,
+            contentDescription = "Notification alert",
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(32.dp)
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = AppLanguageHelper.getString("notif_permission_needed", uiState.appLanguage),
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Text(
+              text = AppLanguageHelper.getString("notif_permission_desc", uiState.appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+              onClick = onGrantNotification,
+              modifier = Modifier.testTag("grant_permission_button")
+            ) {
+              Text(AppLanguageHelper.getString("grant_permission", uiState.appLanguage))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // App Update Available Banner
+  if (uiState.appUpdateInfo?.hasUpdate == true) {
+    val updateInfo = uiState.appUpdateInfo!!
+    item(key = "app_update_available_banner") {
+      Card(
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.primaryContainer
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable { onOpenUpdateDialog() }
+          .testTag("app_update_banner")
+      ) {
+        Row(
+          modifier = Modifier.padding(16.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = Icons.Default.SystemUpdate,
+            contentDescription = "Update available",
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.size(32.dp)
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "${AppLanguageHelper.getString("update_available_title", uiState.appLanguage)} (v${updateInfo.latestVersionName})",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Text(
+              text = AppLanguageHelper.getString("update_available_desc", uiState.appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Button(
+                onClick = {
+                  if (updateInfo.apkDownloadUrl != null) {
+                    onDownloadApk(updateInfo.apkDownloadUrl, updateInfo.apkFileName)
+                  } else {
+                    onOpenUri(updateInfo.htmlUrl)
+                  }
+                },
+                modifier = Modifier.testTag("banner_download_update_button")
+              ) {
+                Text(AppLanguageHelper.getString("update_now", uiState.appLanguage))
+              }
+              OutlinedButton(onClick = onOpenUpdateDialog) {
+                Text(AppLanguageHelper.getString("view_notes", uiState.appLanguage))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerHeroSection(
+  uiState: PrayerUiState,
+  countdownFlow: StateFlow<String>?,
+  onOpenQibla: () -> Unit
+) {
+  item(key = "hero_card") {
+    NextPrayerHeroCard(
+      currentPrayer = uiState.currentPrayer,
+      activeForbiddenTime = uiState.activeForbiddenTime,
+      nextPrayer = uiState.nextPrayer,
+      isCloseToNextPrayer = uiState.isCloseToNextPrayer,
+      countdownText = uiState.countdownText,
+      countdownFlow = countdownFlow,
+      cityName = uiState.currentCity.displayName,
+      cityLocation = uiState.currentCity,
+      appLanguage = uiState.appLanguage,
+      onOpenQibla = onOpenQibla
+    )
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerRamadanSection(
+  uiState: PrayerUiState,
+  onToggleSuhoor: (Boolean) -> Unit,
+  onToggleIftar: (Boolean) -> Unit
+) {
+  if (uiState.isRamadanSeason || uiState.previewRamadanMode) {
+    uiState.ramadanTiming?.let { timing ->
+      item(key = "ramadan_iftar_suhoor_section") {
+        RamadanIftarSuhoorCard(
+          ramadanTiming = timing,
+          appLanguage = uiState.appLanguage,
+          onToggleSuhoorNotification = onToggleSuhoor,
+          onToggleIftarNotification = onToggleIftar
+        )
+      }
+    }
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerSolarTimesSection(
+  uiState: PrayerUiState
+) {
+  item(key = "solar_times_card") {
+    SolarTimesCard(
+      solarTimes = uiState.solarTimes,
+      appLanguage = uiState.appLanguage
+    )
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerObligatorySection(
+  uiState: PrayerUiState,
+  onTogglePrayer: (String, Boolean) -> Unit
+) {
+  item(key = "obligatory_section_header") {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 4.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = AppLanguageHelper.getString("obligatory_prayers_title", uiState.appLanguage),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.weight(1f, fill = false),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+        text = AppLanguageHelper.getString("tap_bell_hint", uiState.appLanguage),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+
+  items(
+    items = uiState.prayers,
+    key = { "obligatory_${it.type.name}" },
+    contentType = { "prayer_row" }
+  ) { prayerItem ->
+    PrayerRowCard(
+      prayer = prayerItem,
+      appLanguage = uiState.appLanguage,
+      onToggleNotification = onTogglePrayer
+    )
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerVoluntarySection(
+  uiState: PrayerUiState,
+  onTogglePrayer: (String, Boolean) -> Unit,
+  onOpenImportantPrayers: () -> Unit
+) {
+  if (uiState.voluntaryPrayers.isNotEmpty()) {
+    item(key = "voluntary_section_header") {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 8.dp)
+      ) {
+        Text(
+          text = AppLanguageHelper.getString("voluntary_prayers_title", uiState.appLanguage),
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Text(
+          text = AppLanguageHelper.getString("voluntary_prayers_subtitle", uiState.appLanguage),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+    }
+
+    items(
+      items = uiState.voluntaryPrayers,
+      key = { "voluntary_${it.type.name}" },
+      contentType = { "prayer_row" }
+    ) { prayerItem ->
+      PrayerRowCard(
+        prayer = prayerItem,
+        appLanguage = uiState.appLanguage,
+        onToggleNotification = onTogglePrayer
+      )
+    }
+
+    item(key = "important_prayers_banner") {
+      Card(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(vertical = 4.dp)
+          .clickable { onOpenImportantPrayers() }
+          .testTag("home_important_prayers_banner"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+        )
+      ) {
+        Row(
+          modifier = Modifier.padding(14.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Box(
+            modifier = Modifier
+              .size(40.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(
+              imageVector = Icons.Default.MenuBook,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(22.dp)
+            )
+          }
+
+          Spacer(modifier = Modifier.width(12.dp))
+
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = AppLanguageHelper.getString("important_prayers", uiState.appLanguage),
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = AppLanguageHelper.getString("important_prayers_sub", uiState.appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerForbiddenSection(
+  uiState: PrayerUiState,
+  onToggleForbidden: (String, Boolean) -> Unit
+) {
+  item(key = "forbidden_times_card") {
+    ForbiddenPrayerTimesCard(
+      forbiddenTimes = uiState.forbiddenTimes,
+      appLanguage = uiState.appLanguage,
+      onToggleNotification = onToggleForbidden
+    )
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerBatterySection(
+  uiState: PrayerUiState
+) {
+  item(key = "battery_architecture_card") {
+    BatteryArchitectureCard(
+      syncSource = uiState.syncSource,
+      lastSynced = uiState.lastSyncedFormatted,
+      appLanguage = uiState.appLanguage
+    )
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerTestingSection(
+  uiState: PrayerUiState,
+  onTriggerTestNotification: () -> Unit,
+  onScheduleTestAlarm: (Int) -> Unit,
+  onTogglePreviewMode: () -> Unit
+) {
+  item(key = "testing_verification_card") {
+    Card(
+      colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surface
+      ),
+      shape = RoundedCornerShape(16.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 8.dp)
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Outlined.Shield,
+            contentDescription = "Test notifications",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = AppLanguageHelper.getString("verify_notif_title", uiState.appLanguage),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+          )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = AppLanguageHelper.getString("verify_notif_desc", uiState.appLanguage),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Button(
+            onClick = onTriggerTestNotification,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("test_notif_button")
+          ) {
+            Text(AppLanguageHelper.getString("instant_alert_btn", uiState.appLanguage), fontSize = 13.sp)
+          }
+          OutlinedButton(
+            onClick = { onScheduleTestAlarm(10) },
+            modifier = Modifier
+              .weight(1f)
+              .testTag("test_alarm_button")
+          ) {
+            Text(AppLanguageHelper.getString("alarm_10s_btn", uiState.appLanguage), fontSize = 13.sp)
+          }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(
+          onClick = onTogglePreviewMode,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("test_toggle_preview_mode_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Refresh,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            AppLanguageHelper.getString(
+              if (uiState.isPreviewCloseMode) "reset_realtime_mode" else "test_flip_mode",
+              uiState.appLanguage
+            ),
+            fontSize = 13.sp
+          )
+        }
+      }
+    }
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.prayerFooterSection(
+  uiState: PrayerUiState,
+  onCheckUpdates: () -> Unit,
+  onSupportWorks: () -> Unit,
+  onOpenQuranSite: () -> Unit
+) {
+  item(key = "footer_attribution") {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 16.dp, bottom = 28.dp),
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+      Button(
+        onClick = onSupportWorks,
+        colors = ButtonDefaults.buttonColors(
+          containerColor = Color(0xFFE11D48),
+          contentColor = Color.White
+        ),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+        modifier = Modifier
+          .padding(bottom = 16.dp)
+          .testTag("footer_support_my_works_button")
+      ) {
+        Icon(
+          imageVector = Icons.Default.Favorite,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = AppLanguageHelper.getString("support_my_works", uiState.appLanguage),
+          fontWeight = FontWeight.SemiBold,
+          fontSize = 14.sp
+        )
+      }
+
+      Text(
+        text = "The Quran Site",
+        style = MaterialTheme.typography.bodyMedium.copy(
+          textDecoration = TextDecoration.Underline
+        ),
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+          .clickable { onOpenQuranSite() }
+          .padding(4.dp)
+          .testTag("the_quran_site_link")
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = "© Ashiqul Haque Borno",
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+          .padding(2.dp)
+          .testTag("copyright_text")
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "Version ${BuildConfig.VERSION_NAME}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+          .clickable { onCheckUpdates() }
+          .padding(4.dp)
+          .testTag("app_version_text")
+      )
+      Text(
+        text = AppLanguageHelper.getString("check_updates", uiState.appLanguage),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+          .clickable { onCheckUpdates() }
+          .padding(horizontal = 8.dp, vertical = 2.dp)
+          .testTag("check_for_updates_button")
+      )
+    }
   }
 }
 
@@ -1246,6 +1650,30 @@ fun AppUpdateDialog(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurface
         )
+        Spacer(modifier = Modifier.height(10.dp))
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.Info,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(18.dp)
+            )
+            Text(
+              text = "If Android shows 'Conflict with other version' or 'Package conflicts with an existing package', please uninstall the old app first before installing.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+          }
+        }
       }
     },
     confirmButton = {
@@ -1289,6 +1717,9 @@ fun QiblaCompassDialog(
     QiblaHelper.getCompassHeadingFlow(context)
   }.collectAsState(initial = 0f)
 
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
   val qiblaBearing = remember(cityLocation) {
     QiblaHelper.calculateQiblaBearing(cityLocation.latitude, cityLocation.longitude)
   }
@@ -1308,6 +1739,7 @@ fun QiblaCompassDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
+    modifier = Modifier.widthIn(max = if (isLandscape) 640.dp else 420.dp),
     title = {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1335,189 +1767,374 @@ fun QiblaCompassDialog(
       }
     },
     text = {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-      ) {
-        // Visual Compass Dial
-        Box(
+      if (isLandscape) {
+        Row(
           modifier = Modifier
-            .size(230.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-            .border(3.dp, animatedBorderColor, CircleShape),
-          contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          // Compass ring markings (N, E, S, W) rotated with device heading
-          Canvas(
+          // Compass Dial (160dp in landscape)
+          Box(
             modifier = Modifier
-              .fillMaxSize()
-              .graphicsLayer(rotationZ = -heading)
+              .size(160.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+              .border(3.dp, animatedBorderColor, CircleShape),
+            contentAlignment = Alignment.Center
           ) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension / 2f - 12.dp.toPx()
+            Canvas(
+              modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(rotationZ = -heading)
+            ) {
+              val center = Offset(size.width / 2f, size.height / 2f)
+              val radius = size.minDimension / 2f - 10.dp.toPx()
 
-            for (i in 0 until 360 step 30) {
-              val rad = Math.toRadians(i.toDouble() - 90.0)
-              val start = Offset(
-                (center.x + (radius - 8.dp.toPx()) * Math.cos(rad)).toFloat(),
-                (center.y + (radius - 8.dp.toPx()) * Math.sin(rad)).toFloat()
+              for (i in 0 until 360 step 30) {
+                val rad = Math.toRadians(i.toDouble() - 90.0)
+                val start = Offset(
+                  (center.x + (radius - 6.dp.toPx()) * Math.cos(rad)).toFloat(),
+                  (center.y + (radius - 6.dp.toPx()) * Math.sin(rad)).toFloat()
+                )
+                val end = Offset(
+                  (center.x + radius * Math.cos(rad)).toFloat(),
+                  (center.y + radius * Math.sin(rad)).toFloat()
+                )
+                drawLine(
+                  color = if (i % 90 == 0) Color.Gray else Color.LightGray,
+                  start = start,
+                  end = end,
+                  strokeWidth = if (i % 90 == 0) 2.5.dp.toPx() else 1.2.dp.toPx(),
+                  cap = StrokeCap.Round
+                )
+              }
+            }
+
+            // Qibla direction pointer needle
+            Canvas(
+              modifier = Modifier
+                .size(130.dp)
+                .graphicsLayer(rotationZ = relativeAngle)
+            ) {
+              val center = Offset(size.width / 2f, size.height / 2f)
+              val needleLength = size.minDimension / 2f - 6.dp.toPx()
+
+              val pointerPath = Path().apply {
+                moveTo(center.x, center.y - needleLength)
+                lineTo(center.x - 10.dp.toPx(), center.y + 7.dp.toPx())
+                lineTo(center.x, center.y - 3.dp.toPx())
+                lineTo(center.x + 10.dp.toPx(), center.y + 7.dp.toPx())
+                close()
+              }
+              drawPath(
+                path = pointerPath,
+                color = if (isFacingQibla) Color(0xFF10B981) else Color(0xFF059669)
               )
-              val end = Offset(
-                (center.x + radius * Math.cos(rad)).toFloat(),
-                (center.y + radius * Math.sin(rad)).toFloat()
-              )
+
               drawLine(
-                color = if (i % 90 == 0) Color.Gray else Color.LightGray,
-                start = start,
-                end = end,
-                strokeWidth = if (i % 90 == 0) 3.dp.toPx() else 1.5.dp.toPx(),
+                color = Color.Gray.copy(alpha = 0.5f),
+                start = Offset(center.x, center.y),
+                end = Offset(center.x, center.y + needleLength * 0.7f),
+                strokeWidth = 2.dp.toPx(),
                 cap = StrokeCap.Round
               )
             }
-          }
 
-          // Qibla direction pointer needle
-          Canvas(
-            modifier = Modifier
-              .size(190.dp)
-              .graphicsLayer(rotationZ = relativeAngle)
-          ) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val needleLength = size.minDimension / 2f - 8.dp.toPx()
-
-            val pointerPath = Path().apply {
-              moveTo(center.x, center.y - needleLength)
-              lineTo(center.x - 14.dp.toPx(), center.y + 10.dp.toPx())
-              lineTo(center.x, center.y - 4.dp.toPx())
-              lineTo(center.x + 14.dp.toPx(), center.y + 10.dp.toPx())
-              close()
+            // Center Kaaba Emblem
+            Surface(
+              shape = CircleShape,
+              color = if (isFacingQibla) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(42.dp),
+              shadowElevation = 3.dp
+            ) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Icon(
+                    imageVector = Icons.Default.Navigation,
+                    contentDescription = "Qibla pointer",
+                    tint = Color.White,
+                    modifier = Modifier
+                      .size(18.dp)
+                      .rotate(relativeAngle)
+                  )
+                  Text(
+                    text = AppLanguageHelper.getString("kaaba", appLanguage),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
             }
-            drawPath(
-              path = pointerPath,
-              color = if (isFacingQibla) Color(0xFF10B981) else Color(0xFF059669)
-            )
-
-            // Tail of needle
-            drawLine(
-              color = Color.Gray.copy(alpha = 0.5f),
-              start = Offset(center.x, center.y),
-              end = Offset(center.x, center.y + needleLength * 0.7f),
-              strokeWidth = 2.dp.toPx(),
-              cap = StrokeCap.Round
-            )
           }
 
-          // Center Kaaba Emblem
-          Surface(
-            shape = CircleShape,
-            color = if (isFacingQibla) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(54.dp),
-            shadowElevation = 4.dp
+          // Right side information & direction
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (isFacingQibla) Color(0xFF10B981).copy(alpha = 0.18f)
+                     else MaterialTheme.colorScheme.surfaceVariant,
+              border = if (isFacingQibla) BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)) else null,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 8.dp)
+              ) {
+                Text(
+                  text = if (isFacingQibla) {
+                    AppLanguageHelper.getString("facing_qibla", appLanguage)
+                  } else {
+                    AppLanguageHelper.getString("turn_towards_arrow", appLanguage)
+                  },
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = if (isFacingQibla) Color(0xFF047857) else MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+            }
+
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceAround
+              ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Text(
+                    text = AppLanguageHelper.getString("qibla_angle", appLanguage),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                  Text(
+                    text = "${AppLanguageHelper.localizeNumbers("${qiblaBearing.toInt()}°", appLanguage)} ${AppLanguageHelper.getString("from_north", appLanguage)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Text(
+                    text = AppLanguageHelper.getString("distance_kaaba", appLanguage),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                  Text(
+                    text = "${AppLanguageHelper.localizeNumbers(distanceKm.toString(), appLanguage)} ${AppLanguageHelper.getString("km", appLanguage)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
+            }
+
+            Text(
+              text = AppLanguageHelper.getString("qibla_instructions", appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = 11.sp
+            )
+          }
+        }
+      } else {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+          horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+          // Visual Compass Dial
+          Box(
+            modifier = Modifier
+              .size(230.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+              .border(3.dp, animatedBorderColor, CircleShape),
+            contentAlignment = Alignment.Center
+          ) {
+            // Compass ring markings (N, E, S, W) rotated with device heading
+            Canvas(
+              modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(rotationZ = -heading)
+            ) {
+              val center = Offset(size.width / 2f, size.height / 2f)
+              val radius = size.minDimension / 2f - 12.dp.toPx()
+
+              for (i in 0 until 360 step 30) {
+                val rad = Math.toRadians(i.toDouble() - 90.0)
+                val start = Offset(
+                  (center.x + (radius - 8.dp.toPx()) * Math.cos(rad)).toFloat(),
+                  (center.y + (radius - 8.dp.toPx()) * Math.sin(rad)).toFloat()
+                )
+                val end = Offset(
+                  (center.x + radius * Math.cos(rad)).toFloat(),
+                  (center.y + radius * Math.sin(rad)).toFloat()
+                )
+                drawLine(
+                  color = if (i % 90 == 0) Color.Gray else Color.LightGray,
+                  start = start,
+                  end = end,
+                  strokeWidth = if (i % 90 == 0) 3.dp.toPx() else 1.5.dp.toPx(),
+                  cap = StrokeCap.Round
+                )
+              }
+            }
+
+            // Qibla direction pointer needle
+            Canvas(
+              modifier = Modifier
+                .size(190.dp)
+                .graphicsLayer(rotationZ = relativeAngle)
+            ) {
+              val center = Offset(size.width / 2f, size.height / 2f)
+              val needleLength = size.minDimension / 2f - 8.dp.toPx()
+
+              val pointerPath = Path().apply {
+                moveTo(center.x, center.y - needleLength)
+                lineTo(center.x - 14.dp.toPx(), center.y + 10.dp.toPx())
+                lineTo(center.x, center.y - 4.dp.toPx())
+                lineTo(center.x + 14.dp.toPx(), center.y + 10.dp.toPx())
+                close()
+              }
+              drawPath(
+                path = pointerPath,
+                color = if (isFacingQibla) Color(0xFF10B981) else Color(0xFF059669)
+              )
+
+              // Tail of needle
+              drawLine(
+                color = Color.Gray.copy(alpha = 0.5f),
+                start = Offset(center.x, center.y),
+                end = Offset(center.x, center.y + needleLength * 0.7f),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+              )
+            }
+
+            // Center Kaaba Emblem
+            Surface(
+              shape = CircleShape,
+              color = if (isFacingQibla) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(54.dp),
+              shadowElevation = 4.dp
+            ) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Icon(
+                    imageVector = Icons.Default.Navigation,
+                    contentDescription = "Qibla pointer",
+                    tint = Color.White,
+                    modifier = Modifier
+                      .size(22.dp)
+                      .rotate(relativeAngle)
+                  )
+                  Text(
+                    text = AppLanguageHelper.getString("kaaba", appLanguage),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          // Direction Status Banner
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (isFacingQibla) Color(0xFF10B981).copy(alpha = 0.18f)
+                   else MaterialTheme.colorScheme.surfaceVariant,
+            border = if (isFacingQibla) BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)) else null,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+              Text(
+                text = if (isFacingQibla) {
+                  AppLanguageHelper.getString("facing_qibla", appLanguage)
+                } else {
+                  AppLanguageHelper.getString("turn_towards_arrow", appLanguage)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isFacingQibla) Color(0xFF047857) else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          // Info Cards (Angle & Distance)
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+              horizontalArrangement = Arrangement.SpaceAround
+            ) {
               Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                  imageVector = Icons.Default.Navigation,
-                  contentDescription = "Qibla pointer",
-                  tint = Color.White,
-                  modifier = Modifier
-                    .size(22.dp)
-                    .rotate(relativeAngle)
+                Text(
+                  text = AppLanguageHelper.getString("qibla_angle", appLanguage),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                  text = AppLanguageHelper.getString("kaaba", appLanguage),
+                  text = "${AppLanguageHelper.localizeNumbers("${qiblaBearing.toInt()}°", appLanguage)} ${AppLanguageHelper.getString("from_north", appLanguage)}",
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                  text = AppLanguageHelper.getString("distance_kaaba", appLanguage),
                   style = MaterialTheme.typography.labelSmall,
-                  color = Color.White,
-                  fontSize = 9.sp,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                  text = "${AppLanguageHelper.localizeNumbers(distanceKm.toString(), appLanguage)} ${AppLanguageHelper.getString("km", appLanguage)}",
+                  style = MaterialTheme.typography.bodyMedium,
                   fontWeight = FontWeight.Bold
                 )
               }
             }
           }
+
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = AppLanguageHelper.getString("qibla_instructions", appLanguage),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 11.sp
+          )
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Direction Status Banner
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = if (isFacingQibla) Color(0xFF10B981).copy(alpha = 0.18f)
-                 else MaterialTheme.colorScheme.surfaceVariant,
-          border = if (isFacingQibla) BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)) else null,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 10.dp)
-          ) {
-            Text(
-              text = if (isFacingQibla) {
-                AppLanguageHelper.getString("facing_qibla", appLanguage)
-              } else {
-                AppLanguageHelper.getString("turn_towards_arrow", appLanguage)
-              },
-              style = MaterialTheme.typography.bodyMedium,
-              fontWeight = FontWeight.Bold,
-              color = if (isFacingQibla) Color(0xFF047857) else MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Info Cards (Angle & Distance)
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceAround
-          ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Text(
-                text = AppLanguageHelper.getString("qibla_angle", appLanguage),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-              )
-              Text(
-                text = "${AppLanguageHelper.localizeNumbers("${qiblaBearing.toInt()}°", appLanguage)} ${AppLanguageHelper.getString("from_north", appLanguage)}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold
-              )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Text(
-                text = AppLanguageHelper.getString("distance_kaaba", appLanguage),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-              )
-              Text(
-                text = "${AppLanguageHelper.localizeNumbers(distanceKm.toString(), appLanguage)} ${AppLanguageHelper.getString("km", appLanguage)}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold
-              )
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-          text = AppLanguageHelper.getString("qibla_instructions", appLanguage),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          fontSize = 11.sp
-        )
       }
     },
     confirmButton = {
@@ -2097,6 +2714,18 @@ fun NextPrayerHeroCard(
               Spacer(modifier = Modifier.height(3.dp))
               Text(
                 text = "• ${AppLanguageHelper.getString("isha_makruh_hero", appLanguage)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFFEF08A),
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+              )
+            } else if (!isForbidden && !showUpcomingOnTop && topPrayer?.type == PrayerType.ISHA && topPrayer.isMakruh) {
+              Spacer(modifier = Modifier.height(3.dp))
+              Text(
+                text = "• ${AppLanguageHelper.getString("isha_makruh_desc", appLanguage)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFFFEF08A),
                 fontWeight = FontWeight.Medium,
@@ -2802,6 +3431,8 @@ fun CitySelectionDialog(
   onSelect: (CityLocation) -> Unit,
   onDismiss: () -> Unit
 ) {
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
   var searchQuery by remember { mutableStateOf("") }
   val filteredCities = remember(searchQuery) {
     if (searchQuery.isBlank()) {
@@ -2816,6 +3447,7 @@ fun CitySelectionDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
+    modifier = Modifier.widthIn(max = if (isLandscape) 520.dp else 420.dp),
     title = {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
@@ -2834,7 +3466,7 @@ fun CitySelectionDialog(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .height(440.dp)
+          .heightIn(max = if (isLandscape) 260.dp else 440.dp)
       ) {
         // GPS Auto-detect card (with active location detector)
         Card(
@@ -3044,16 +3676,20 @@ fun getPrayerIcon(type: PrayerType): ImageVector {
 @Composable
 fun PrayerSideMenuContent(
   uiState: PrayerUiState,
+  onOpenSettings: () -> Unit = {},
+  onToggleDataSaver: (Boolean) -> Unit = {},
   onOpenLanguage: () -> Unit,
   onRefreshSync: () -> Unit,
   onOpenCitySelector: () -> Unit,
   onDetectGps: () -> Unit,
   onOpenQibla: () -> Unit,
+  onOpenMosqueFinder: () -> Unit = {},
   onOpenHijriCalendar: () -> Unit,
   onOpenImportantPrayers: () -> Unit,
   onOpenTheme: () -> Unit,
   onOpenAlertSound: () -> Unit,
   onOpenTasbeeh: () -> Unit,
+  onOpenFeatureTips: () -> Unit = {},
   onCheckUpdates: () -> Unit,
   onReportBug: () -> Unit,
   onTestNotification: () -> Unit,
@@ -3125,49 +3761,6 @@ fun PrayerSideMenuContent(
         .fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-      // 1. Language Selection
-      item(key = "drawer_lang") {
-        NavigationDrawerItem(
-          icon = {
-            Icon(
-              imageVector = Icons.Default.Translate,
-              contentDescription = "Language",
-              tint = MaterialTheme.colorScheme.primary
-            )
-          },
-          label = {
-            Column {
-              Text(
-                text = AppLanguageHelper.getString("language", lang),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-              )
-              Text(
-                text = currentLanguageName,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
-              )
-            }
-          },
-          badge = {
-            Surface(
-              shape = RoundedCornerShape(8.dp),
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-            ) {
-              Text(
-                text = lang.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-              )
-            }
-          },
-          selected = false,
-          onClick = onOpenLanguage,
-          modifier = Modifier.testTag("drawer_item_language")
-        )
-      }
 
       // 2. Refresh Prayers / Sync Now
       item(key = "drawer_refresh") {
@@ -3277,6 +3870,37 @@ fun PrayerSideMenuContent(
         )
       }
 
+      // Mosque Finder (Nearby Mosques, Offline Maps, Widget)
+      item(key = "drawer_mosque_finder") {
+        NavigationDrawerItem(
+          icon = {
+            Icon(
+              painter = painterResource(id = R.drawable.ic_mosque),
+              contentDescription = "Mosque Finder",
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(22.dp)
+            )
+          },
+          label = {
+            Column {
+              Text(
+                text = AppLanguageHelper.getString("mosque_finder", lang),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+              )
+              Text(
+                text = AppLanguageHelper.getString("mosque_finder_sub", lang),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          },
+          selected = false,
+          onClick = onOpenMosqueFinder,
+          modifier = Modifier.testTag("drawer_item_mosque_finder")
+        )
+      }
+
       // 6. Hijri Calendar
       item(key = "drawer_hijri_calendar") {
         NavigationDrawerItem(
@@ -3369,85 +3993,7 @@ fun PrayerSideMenuContent(
         )
       }
 
-      // 7. Theme & Appearance
-      item(key = "drawer_theme") {
-        NavigationDrawerItem(
-          icon = {
-            Icon(
-              imageVector = Icons.Default.Palette,
-              contentDescription = "Theme",
-              tint = MaterialTheme.colorScheme.primary
-            )
-          },
-          label = {
-            Text(
-              text = AppLanguageHelper.getString("theme", lang),
-              style = MaterialTheme.typography.labelLarge
-            )
-          },
-          selected = false,
-          onClick = onOpenTheme,
-          modifier = Modifier.testTag("drawer_item_theme")
-        )
-      }
-
-      // 8. Custom Alert Sound Selector
-      item(key = "drawer_alert_sound") {
-        val soundContext = LocalContext.current
-        val isCustomSound = AlertSoundManager.isCustomSoundEnabled(soundContext)
-        val customSoundName = AlertSoundManager.getCustomSoundName(soundContext)
-
-        NavigationDrawerItem(
-          icon = {
-            Icon(
-              imageVector = Icons.Default.Audiotrack,
-              contentDescription = "Alert Sound",
-              tint = if (isCustomSound) Color(0xFF047857) else MaterialTheme.colorScheme.primary
-            )
-          },
-          label = {
-            Column {
-              Text(
-                text = AppLanguageHelper.getString("custom_alert_sound", lang),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-              )
-              Text(
-                text = if (isCustomSound) {
-                  customSoundName ?: "custom_alert.mp3"
-                } else {
-                  AppLanguageHelper.getString("system_default_sound", lang)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isCustomSound) Color(0xFF047857) else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-            }
-          },
-          badge = {
-            if (isCustomSound) {
-              Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF047857).copy(alpha = 0.15f)
-              ) {
-                Text(
-                  text = "MP3",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.Bold,
-                  color = Color(0xFF047857),
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-              }
-            }
-          },
-          selected = false,
-          onClick = onOpenAlertSound,
-          modifier = Modifier.testTag("drawer_item_alert_sound")
-        )
-      }
-
-      // 9. Tasbeeh Counter
+      // 7. Tasbeeh Counter
       item(key = "drawer_tasbeeh") {
         val tasbeehContext = LocalContext.current
         val currentCount = com.example.util.TasbeehPreferences.getCount(tasbeehContext)
@@ -3495,6 +4041,41 @@ fun PrayerSideMenuContent(
           selected = false,
           onClick = onOpenTasbeeh,
           modifier = Modifier.testTag("drawer_item_tasbeeh")
+        )
+      }
+
+      // 8. Settings (Opens comprehensive Settings dialog directly)
+      item(key = "drawer_item_settings") {
+        NavigationDrawerItem(
+          icon = {
+            Icon(
+              imageVector = Icons.Default.Settings,
+              contentDescription = "Settings",
+              tint = MaterialTheme.colorScheme.primary
+            )
+          },
+          label = {
+            Column {
+              Text(
+                text = AppLanguageHelper.getString("settings", lang),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = AppLanguageHelper.getString("settings_sub", lang),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          },
+          selected = false,
+          onClick = {
+            onCloseDrawer()
+            onOpenSettings()
+          },
+          modifier = Modifier.testTag("drawer_item_settings")
         )
       }
 

@@ -56,6 +56,7 @@ object PrayerAlarmScheduler {
   const val REQUEST_CODE_IFTAR_EXACT = 304
   const val REQUEST_CODE_EID_MUBARAK = 305
   const val REQUEST_CODE_MIDNIGHT_ROLLOVER = 400
+  const val REQUEST_CODE_FEATURE_TIP = 500
   const val REQUEST_CODE_TEST = 999
 
   const val EVENT_EID_MUBARAK = "EID_MUBARAK"
@@ -285,6 +286,9 @@ object PrayerAlarmScheduler {
 
     // 4. DAILY MIDNIGHT ROLLOVER ALARM (00:01 AM)
     scheduleDailyMidnightRollover(context, alarmManager, cityTz, now)
+
+    // 5. DAILY FEATURE DISCOVERY TIP ALARM (02:00 PM)
+    scheduleDailyFeatureTip(context, alarmManager, cityTz, now)
   }
 
   /**
@@ -355,6 +359,13 @@ object PrayerAlarmScheduler {
         for (i in 1..30) {
           cal.add(Calendar.DAY_OF_YEAR, 1)
           val futureDateStr = dateFormat.format(cal.time)
+
+          // Preserve existing cached dates so times remain stable and synchronized
+          val alreadyPresent = db.prayerDao().getPrayerTimesForDateSync(futureDateStr)
+          if (alreadyPresent != null && alreadyPresent.city.equals(city.name, ignoreCase = true)) {
+            continue
+          }
+
           val futureYear = cal.get(Calendar.YEAR)
           val futureMonth = cal.get(Calendar.MONTH) + 1
           val futureDay = cal.get(Calendar.DAY_OF_MONTH)
@@ -584,6 +595,57 @@ object PrayerAlarmScheduler {
     }
   }
 
+  fun scheduleDailyFeatureTip(
+    context: Context,
+    alarmManager: AlarmManager,
+    cityTz: TimeZone,
+    now: Long
+  ) {
+    if (!com.example.util.FeatureNotificationHelper.isTipsEnabled(context)) {
+      cancelAlarm(context, REQUEST_CODE_FEATURE_TIP)
+      return
+    }
+
+    // Always use the device's local timezone so the 2:00 PM notification arrives during
+    // daytime in the user's actual physical location, avoiding waking the user at 2:00 AM (night/sleep time).
+    val localDeviceTz = TimeZone.getDefault()
+    val cal = Calendar.getInstance(localDeviceTz).apply {
+      timeInMillis = now
+      set(Calendar.HOUR_OF_DAY, 14) // 2:00 PM local device time (safe daytime hours)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+
+    if (cal.timeInMillis <= now) {
+      cal.add(Calendar.DAY_OF_YEAR, 1)
+    }
+
+    val triggerMillis = cal.timeInMillis
+    val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+      action = com.example.util.FeatureNotificationHelper.ACTION_FEATURE_TIP_ALARM
+      putExtra(EXTRA_NOTIFICATION_ID, REQUEST_CODE_FEATURE_TIP)
+    }
+
+    val pendingIntent = PendingIntent.getBroadcast(
+      context,
+      REQUEST_CODE_FEATURE_TIP,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+      } else {
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+      }
+      Log.d(TAG, "Scheduled daily feature tip alarm at ${Date(triggerMillis)}")
+    } catch (e: Exception) {
+      alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+    }
+  }
+
   /**
    * Schedule a quick test alarm to demonstrate waking up and firing exact notification while minimized.
    */
@@ -738,7 +800,7 @@ object PrayerAlarmScheduler {
       if (timeZone != null) this.timeZone = timeZone
     }
     val ishraqMillis = sunriseMillis + (15 * 60 * 1000L)
-    val zenithStartMillis = dhuhrMillis - (15 * 60 * 1000L)
+    val zenithStartMillis = dhuhrMillis - (5 * 60 * 1000L)
     val sunsetStartMillis = maghribMillis - (15 * 60 * 1000L)
 
     return listOf(

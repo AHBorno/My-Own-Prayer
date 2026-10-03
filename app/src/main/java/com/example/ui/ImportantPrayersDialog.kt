@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -77,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -97,6 +99,8 @@ fun ImportantPrayersDialog(
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
   var selectedLang by remember { mutableStateOf(initialLanguage) }
   val prayers = remember { ImportantPrayersRepository.prayers }
   var selectedTabIndex by remember { mutableIntStateOf(0) }
@@ -132,7 +136,12 @@ fun ImportantPrayersDialog(
                 )
               )
             )
-            .padding(top = 36.dp, bottom = 12.dp, start = 16.dp, end = 16.dp)
+            .padding(
+              top = if (isLandscape) 10.dp else 36.dp,
+              bottom = if (isLandscape) 8.dp else 12.dp,
+              start = 16.dp,
+              end = 16.dp
+            )
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -142,11 +151,12 @@ fun ImportantPrayersDialog(
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f, fill = false)
               ) {
                 Box(
                   modifier = Modifier
-                    .size(40.dp)
+                    .size(if (isLandscape) 34.dp else 40.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.2f)),
                   contentAlignment = Alignment.Center
@@ -155,7 +165,7 @@ fun ImportantPrayersDialog(
                     imageVector = Icons.Default.MenuBook,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(if (isLandscape) 20.dp else 24.dp)
                   )
                 }
                 Column {
@@ -165,7 +175,7 @@ fun ImportantPrayersDialog(
                       AppLanguageHelper.LANG_AR -> "صلوات مهمة ومأثورة"
                       else -> "Important Special Prayers"
                     },
-                    style = MaterialTheme.typography.titleLarge,
+                    style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                   )
@@ -181,59 +191,113 @@ fun ImportantPrayersDialog(
                 }
               }
 
-              IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                  .size(36.dp)
-                  .clip(CircleShape)
-                  .background(Color.White.copy(alpha = 0.2f))
-                  .testTag("important_prayers_close_button")
-              ) {
-                Icon(
-                  imageVector = Icons.Default.Close,
-                  contentDescription = "Close",
-                  tint = Color.White,
-                  modifier = Modifier.size(20.dp)
-                )
+              if (isLandscape) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  Text(
+                    text = when (selectedLang) {
+                      AppLanguageHelper.LANG_BN -> "ভাষা:"
+                      AppLanguageHelper.LANG_AR -> "اللغة:"
+                      else -> "Language:"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontWeight = FontWeight.SemiBold
+                  )
+                  LanguageSmallChip(
+                    label = "বাংলা",
+                    isSelected = selectedLang == AppLanguageHelper.LANG_BN,
+                    onClick = { selectedLang = AppLanguageHelper.LANG_BN },
+                    testTag = "important_prayer_lang_bn"
+                  )
+                  LanguageSmallChip(
+                    label = "English",
+                    isSelected = selectedLang == AppLanguageHelper.LANG_EN,
+                    onClick = { selectedLang = AppLanguageHelper.LANG_EN },
+                    testTag = "important_prayer_lang_en"
+                  )
+                  LanguageSmallChip(
+                    label = "العربية",
+                    isSelected = selectedLang == AppLanguageHelper.LANG_AR,
+                    onClick = { selectedLang = AppLanguageHelper.LANG_AR },
+                    testTag = "important_prayer_lang_ar"
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                      .size(34.dp)
+                      .clip(CircleShape)
+                      .background(Color.White.copy(alpha = 0.2f))
+                      .testTag("important_prayers_close_button")
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Close,
+                      contentDescription = "Close",
+                      tint = Color.White,
+                      modifier = Modifier.size(18.dp)
+                    )
+                  }
+                }
+              } else {
+                IconButton(
+                  onClick = onDismiss,
+                  modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.2f))
+                    .testTag("important_prayers_close_button")
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Close",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                  )
+                }
               }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (!isLandscape) {
+              Spacer(modifier = Modifier.height(12.dp))
 
-            // In-dialog Quick Language Switcher Bar
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              Text(
-                text = when (selectedLang) {
-                  AppLanguageHelper.LANG_BN -> "ভাষা:"
-                  AppLanguageHelper.LANG_AR -> "اللغة:"
-                  else -> "Language:"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.85f),
-                fontWeight = FontWeight.SemiBold
-              )
-              LanguageSmallChip(
-                label = "বাংলা",
-                isSelected = selectedLang == AppLanguageHelper.LANG_BN,
-                onClick = { selectedLang = AppLanguageHelper.LANG_BN },
-                testTag = "important_prayer_lang_bn"
-              )
-              LanguageSmallChip(
-                label = "English",
-                isSelected = selectedLang == AppLanguageHelper.LANG_EN,
-                onClick = { selectedLang = AppLanguageHelper.LANG_EN },
-                testTag = "important_prayer_lang_en"
-              )
-              LanguageSmallChip(
-                label = "العربية",
-                isSelected = selectedLang == AppLanguageHelper.LANG_AR,
-                onClick = { selectedLang = AppLanguageHelper.LANG_AR },
-                testTag = "important_prayer_lang_ar"
-              )
+              // In-dialog Quick Language Switcher Bar
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Text(
+                  text = when (selectedLang) {
+                    AppLanguageHelper.LANG_BN -> "ভাষা:"
+                    AppLanguageHelper.LANG_AR -> "اللغة:"
+                    else -> "Language:"
+                  },
+                  style = MaterialTheme.typography.labelMedium,
+                  color = Color.White.copy(alpha = 0.85f),
+                  fontWeight = FontWeight.SemiBold
+                )
+                LanguageSmallChip(
+                  label = "বাংলা",
+                  isSelected = selectedLang == AppLanguageHelper.LANG_BN,
+                  onClick = { selectedLang = AppLanguageHelper.LANG_BN },
+                  testTag = "important_prayer_lang_bn"
+                )
+                LanguageSmallChip(
+                  label = "English",
+                  isSelected = selectedLang == AppLanguageHelper.LANG_EN,
+                  onClick = { selectedLang = AppLanguageHelper.LANG_EN },
+                  testTag = "important_prayer_lang_en"
+                )
+                LanguageSmallChip(
+                  label = "العربية",
+                  isSelected = selectedLang == AppLanguageHelper.LANG_AR,
+                  onClick = { selectedLang = AppLanguageHelper.LANG_AR },
+                  testTag = "important_prayer_lang_ar"
+                )
+              }
             }
           }
         }
@@ -283,52 +347,59 @@ fun ImportantPrayersDialog(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
         // Content Body
-        LazyColumn(
-          modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-          contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp)
+        Box(
+          modifier = Modifier.fillMaxSize(),
+          contentAlignment = Alignment.TopCenter
         ) {
-          // 1. Prayer Title & Rak'ah Pill
-          item {
-            PrayerHeroCard(
-              prayer = currentPrayer,
-              lang = selectedLang
-            )
-          }
-
-          // 2. Virtues / ফযীলত Card
-          item {
-            PrayerVirtuesCard(
-              prayer = currentPrayer,
-              lang = selectedLang
-            )
-          }
-
-          // 3. Method & Rules / সুন্নাত তরীকা ও নিয়ম Card
-          item {
-            PrayerMethodCard(
-              prayer = currentPrayer,
-              lang = selectedLang
-            )
-          }
-
-          // 4. Arabic Dua, বিশেষ দ্রষ্টব্য, Bangla Pronunciation, English Transliteration & Translation ("মূল দু'আ ও তাসবীহ")
-          item {
-            PrayerDuaDetailCard(
-              prayer = currentPrayer,
-              lang = selectedLang
-            )
-          }
-
-          // 5. Special Step Breakdown (For Salatut Tasbih: "প্রতি রাকা'আতে ৭৫ বার তাসবীহ বন্টনের নিয়ম")
-          if (currentPrayer.steps.isNotEmpty()) {
+          LazyColumn(
+            modifier = Modifier
+              .fillMaxHeight()
+              .widthIn(max = 840.dp)
+              .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+          ) {
+            // 1. Prayer Title & Rak'ah Pill
             item {
-              SalatutTasbihStepsCard(
-                steps = currentPrayer.steps,
+              PrayerHeroCard(
+                prayer = currentPrayer,
                 lang = selectedLang
               )
+            }
+
+            // 2. Virtues / ফযীলত Card
+            item {
+              PrayerVirtuesCard(
+                prayer = currentPrayer,
+                lang = selectedLang
+              )
+            }
+
+            // 3. Method & Rules / সুন্নাত তরীকা ও নিয়ম Card
+            item {
+              PrayerMethodCard(
+                prayer = currentPrayer,
+                lang = selectedLang
+              )
+            }
+
+            // 4. Arabic Dua, বিশেষ দ্রষ্টব্য, Bangla Pronunciation, English Transliteration & Translation ("মূল দু'আ ও তাসবীহ")
+            item {
+              PrayerDuaDetailCard(
+                prayer = currentPrayer,
+                lang = selectedLang
+              )
+            }
+
+            // 5. Special Step Breakdown (For Eid prayer & Salatut Tasbih)
+            if (currentPrayer.steps.isNotEmpty()) {
+              item {
+                SalatutTasbihStepsCard(
+                  steps = currentPrayer.steps,
+                  lang = selectedLang,
+                  prayerId = currentPrayer.id
+                )
+              }
             }
           }
         }
@@ -556,12 +627,21 @@ private fun PrayerMethodCard(
 @Composable
 private fun SalatutTasbihStepsCard(
   steps: List<PrayerStep>,
-  lang: String
+  lang: String,
+  prayerId: String = ""
 ) {
-  val sectionTitle = when (lang) {
-    AppLanguageHelper.LANG_BN -> "প্রতি রাকা'আতে ৭৫ বার তাসবীহ বণ্টনের নিয়ম"
-    AppLanguageHelper.LANG_AR -> "توزيع ٧٥ تسبيحة في مواضع الركعة"
-    else -> "Breakdown: 75 Tasbihs per Rak'ah"
+  val sectionTitle = if (prayerId == "eid") {
+    when (lang) {
+      AppLanguageHelper.LANG_BN -> "ধাপে ধাপে সহজে মনে রাখার নির্দেশিকা"
+      AppLanguageHelper.LANG_AR -> "خطوات صلاة العيد لسهولة الحفظ والتطبيق"
+      else -> "Step-by-Step Easy Memory Guide"
+    }
+  } else {
+    when (lang) {
+      AppLanguageHelper.LANG_BN -> "প্রতি রাকা'আতে ৭৫ বার তাসবীহ বণ্টনের নিয়ম"
+      AppLanguageHelper.LANG_AR -> "توزيع ٧٥ تسبيحة في مواضع الركعة"
+      else -> "Breakdown: 75 Tasbihs per Rak'ah"
+    }
   }
 
   Card(
@@ -644,10 +724,18 @@ private fun SalatutTasbihStepsCard(
               contentColor = Color.White
             ) {
               Text(
-                text = when (lang) {
-                  AppLanguageHelper.LANG_BN -> "${AppLanguageHelper.localizeNumbers(step.count.toString(), "bn")} বার"
-                  AppLanguageHelper.LANG_AR -> "${AppLanguageHelper.localizeNumbers(step.count.toString(), "ar")} مرات"
-                  else -> "${step.count}x"
+                text = if (step.count > 0) {
+                  when (lang) {
+                    AppLanguageHelper.LANG_BN -> if (prayerId == "eid") "${AppLanguageHelper.localizeNumbers(step.count.toString(), "bn")} তাকবীর" else "${AppLanguageHelper.localizeNumbers(step.count.toString(), "bn")} বার"
+                    AppLanguageHelper.LANG_AR -> if (prayerId == "eid") "${AppLanguageHelper.localizeNumbers(step.count.toString(), "ar")} تكبيرات" else "${AppLanguageHelper.localizeNumbers(step.count.toString(), "ar")} مرات"
+                    else -> if (prayerId == "eid") "${step.count} Takbirs" else "${step.count}x"
+                  }
+                } else {
+                  when (lang) {
+                    AppLanguageHelper.LANG_BN -> "ধাপ ${AppLanguageHelper.localizeNumbers(step.stepNumber.toString(), "bn")}"
+                    AppLanguageHelper.LANG_AR -> "الخطوة ${AppLanguageHelper.localizeNumbers(step.stepNumber.toString(), "ar")}"
+                    else -> "Step ${step.stepNumber}"
+                  }
                 },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
@@ -1022,3 +1110,4 @@ private fun PrayerNoteCard(
     }
   }
 }
+

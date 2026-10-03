@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -57,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -116,15 +119,19 @@ fun HijriCalendarDialog(
     loadMonth(forceRefresh = false)
   }
 
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false)
   ) {
     Card(
       modifier = Modifier
-        .fillMaxWidth(0.95f)
-        .heightIn(max = 760.dp)
-        .padding(vertical = 16.dp)
+        .fillMaxWidth(if (isLandscape) 0.88f else 0.95f)
+        .widthIn(max = 640.dp)
+        .heightIn(max = if (isLandscape) 380.dp else 760.dp)
+        .padding(vertical = if (isLandscape) 8.dp else 16.dp)
         .testTag("hijri_calendar_dialog"),
       shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(

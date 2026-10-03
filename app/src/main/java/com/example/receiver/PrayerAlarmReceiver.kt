@@ -47,6 +47,23 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
       return
     }
 
+    // Handle daily feature tips discovery notification
+    if (action == com.example.util.FeatureNotificationHelper.ACTION_FEATURE_TIP_ALARM) {
+      Log.d(TAG, "Daily feature tip alarm triggered; sending daily tip notification")
+      val pendingResult = goAsync()
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          com.example.util.FeatureNotificationHelper.checkAndSendDailyFeatureNotification(context)
+          PrayerAlarmScheduler.scheduleUpcomingAlarms(context)
+        } catch (e: Exception) {
+          Log.e(TAG, "Error sending feature tip notification on alarm", e)
+        } finally {
+          pendingResult.finish()
+        }
+      }
+      return
+    }
+
     val prayerName = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_PRAYER_NAME) ?: "Prayer"
     val prayerTime = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_PRAYER_TIME) ?: ""
     val notificationId = intent.getIntExtra(PrayerAlarmScheduler.EXTRA_NOTIFICATION_ID, 100)

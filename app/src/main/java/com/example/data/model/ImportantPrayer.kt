@@ -42,7 +42,108 @@ data class ImportantPrayerItem(
 
 object ImportantPrayersRepository {
   val prayers: List<ImportantPrayerItem> = listOf(
-    // 1. Salatul Istikhara (ইস্তিখারার নামায)
+    // 1. Salatul Eid (ঈদের নামাযের সহজ নিয়ম)
+    ImportantPrayerItem(
+      id = "eid",
+      titleEn = "Salatul Eid",
+      titleBn = "ঈদের নামায",
+      titleAr = "صلاة العيدين",
+      subtitleEn = "4 Key Rules: Hand Folding Moments, 6 Takbirs & Loud Takbeer Times",
+      subtitleBn = "হাত বাঁধার নিয়ম, ৬ তাকবীর ও সশব্দে তাকবীর পাঠের নির্দিষ্ট সময়",
+      subtitleAr = "أحكام وضع اليدين في التكبيرات وأوقات الجهر بالتكبير",
+      rakahs = "2 Rak'ahs (Wajib)",
+      rakahsBn = "২ রাকা'আত (ওয়াজিব)",
+      rakahsAr = "ركعتان (واجب)",
+      virtuesEn = "Eid prayer is a communal celebration of thanksgiving on the mornings of Eid al-Fitr and Eid al-Adha. Prophet Muhammad ﷺ never missed it and encouraged everyone—men, women, and families—to attend the Eidgah gathering. It begins shortly after sunrise (Ishraq) and lasts until midday (Zawal). There is no Adhan or Iqamah.",
+      virtuesBn = "ঈদুল ফিতর ও ঈদুল আযহার দিনে শুকরিয়া ও মহামিলনের জামা'আত হিসেবে দুই রাকা'আত ঈদের নামায আদায় করা ওয়াজিব। রাসূলুল্লাহ (সা.) কখনো ঈদের নামায ছাড়েননি এবং সকল মুসলিমকে ঈদগাহের জামা'আতে উপস্থিত হতে তাগিদ দিয়েছেন। সূর্যোদয়ের পর (ইশরাকের ওয়াক্ত থেকে) দ্বিপ্রহরের পূর্ব পর্যন্ত এ নামায পড়া হয়। ঈদের নামাযে কোনো আযান বা ইকামাত নেই।",
+      virtuesAr = "صلاة العيدين مظهر عظيم من مظاهر وحدة المسلمين وشكر الله على إتمام العبادات في الفطر والأضحى. واظب عليها النبي ﷺ وحث الصغار والكبار على شهودها في المصلى. يبدأ وقتها بعد طلوع الشمس قدر رمح حتى الزوال، وليس لها أذان ولا إقامة.",
+      methodEn = "⭐ 4 Essential Rules to Remember:\n\n1. Hand Folding at Prayer Start (Before Sana):\nAfter the very first Takbir (Takbiratul Ihram), fold your hands immediately to recite Sana (Subhanaka...) BEFORE the extra 3 takbirs.\n\n2. Hand Folding on 3rd Extra Takbir (Before Qirat):\nIn the 1st Rak'ah, raise hands for the 1st & 2nd takbirs and let them down to sides; but on the 3rd extra takbir, you MUST fold your hands because the Imam will begin reciting Surah Al-Fatiha!\n\n3. NO Hand Folding in the Last 3 Takbirs:\nIn the 2nd Rak'ah after recitation, you do NOT fold hands during any of the 3 extra takbirs before Ruku. Raise hands and leave them down each time. On the 4th takbir, say 'Allahu Akbar' without raising hands and bow straight into Ruku!\n\n4. When to Recite Eid Takbeer Loudly:\n• Eid al-Adha: From Fajr of 9th Dhul Hijjah to Asr of 13th Dhul Hijjah (total 23 fard prayers), reciting the Takbeer Tashreeq LOUDLY once after every obligatory prayer is Wajib for men (women recite quietly). Also loudly while walking to the Eidgah.\n• Eid al-Fitr: Reciting takbeer loudly (or moderately) from the sighting of the Eid moon until the prayer begins, especially while walking to the Eidgah, is Sunnah.\n\n--- Full Step-by-Step --- \n1st Rak'ah:\n1. Niyyah & Takbiratul Ihram: Raise hands, say 'Allahu Akbar', fold hands, recite Sana.\n2. 3 Extra Takbirs: 1st & 2nd = hands down; 3rd = fold hands!\n3. Imam recites Surah Al-Fatiha & Surah loudly. Complete Ruku & 2 Sujoods.\n\n2nd Rak'ah:\n1. Recitation first with hands folded (Surah Al-Fatiha & Surah).\n2. 3 Extra Takbirs before Ruku: Hands down on all 3 (do NOT fold hands). 4th Takbir bows into Ruku!\n3. Complete Ruku, 2 Sujoods, Tashahhud, Durud, Dua Masura & Salam.\n\nAfter Prayer: Remain seated quietly to listen to the Eid Khutbah (Listening is Wajib).",
+      methodBn = "⭐ হাত বাঁধা ও ঈদের ৪টি অত্যন্ত গুরুত্বপূর্ণ নিয়ম (সহজে মনে রাখার উপায়):\n\n১. নামাযের শুরুতে ছানার পূর্বে হাত বাঁধা:\nনামাযের শুরুতে প্রথম তাকবীরে তাহরীমা বলে অতিরিক্ত ৩ তাকবীরের পূর্বে ছানা (সুবহানাকা...) পড়ার জন্য অবশ্যই হাত বাঁধতে হবে।\n\n২. অতিরিক্ত ৩য় তাকবীরে কিরাআতের পূর্বে হাত বাঁধা:\n১ম রাকা'আতে অতিরিক্ত ১ম ও ২য় তাকবীরে হাত কান পর্যন্ত তুলে ছেড়ে দিতে হবে; কিন্তু অতিরিক্ত ৩য় তাকবীর বলার পর কিরাআত (সূরা ফাতিহা) শুরু হওয়ার পূর্বে অবশ্যই হাত বাঁধতে হবে!\n\n৩. শেষ ৩ তাকবীরে হাত না বাঁধা:\n২য় রাকা'আতে কিরাআত শেষ করার পর রুকূর পূর্বের শেষ ৩টি তাকবীরের কোনোটিতেই হাত বাঁধা যাবে না। প্রতিবার হাত কান পর্যন্ত তুলে ছেড়ে দিতে হবে এবং ৪র্থ তাকবীরে হাত না উঠিয়ে সরাসরি রুকূতে চলে যেতে হবে।\n\n৪. ঈদের তাকবীর কখন সশব্দে/উচ্চৈঃস্বরে বলতে হবে:\n• ঈদুল আযহা (কুরবানি ঈদ): ৯ই জিলহজ ফজর নামায থেকে ১৩ই জিলহজ আসর নামায পর্যন্ত মোট ২৩ ওয়াক্ত প্রত্যেক ফরয নামাযের সালাম ফেরানোর পর পুরুষদের জন্য উচ্চৈঃস্বরে/সশব্দে অন্তত একবার তাকবীরে তাশরীক পড়া ওয়াজিব (নারীরা নিঃশব্দে পড়বে)। এছাড়াও বাসা থেকে ঈদগাহে যাওয়ার পথে সশব্দে তাকবীর পড়তে পড়তে যাওয়া সুন্নাত।\n• ঈদুল ফিতর (রোজার ঈদ): ঈদের চাঁদ ওঠার পর থেকে ঈদগাহে নামায শুরু হওয়া পর্যন্ত এবং ঈদগাহে যাওয়ার পথে সশব্দে (বা মধ্যম স্বরে) তাকবীর পাঠ করা সুন্নাত।\n\n--- ধাপে ধাপে আদায়ের নিয়ম ---\n১ম রাকা'আত:\n১. নিয়ত ও তাকবীরে তাহরীমা: হাত বেঁধে ছানা পড়ুন।\n২. অতিরিক্ত ৩ তাকবীর: ১ম ও ২য় বারে হাত ছেড়ে দেওয়া, ৩য় বারে হাত বাঁধা!\n৩. ইমামের কিরাআত শুনুন। রুকূ ও দুই সিজদা করে ২য় রাকা'আতে উঠুন।\n\n২য় রাকা'আত:\n১. হাত বাঁধা অবস্থায় প্রথমে সূরা ফাতিহা ও অন্য সূরা পাঠ।\n২. রুকূর পূর্বে অতিরিক্ত ৩ তাকবীর: ৩ বারই হাত ছেড়ে রাখা (হাত বাঁধা যাবে না)। ৪র্থ তাকবীরে সরাসরি রুকূতে গমন!\n৩. রুকূ, কাওমা, দুই সিজদা, তাশাহহুদ, দুরুদ, দু'আয়ে মাসূরা ও সালাম।\n\nনামাযের পর: চুপচাপ বসে ইমামের খুতবা শুনুন (শোনা ওয়াজিব)।",
+      methodAr = "⭐ ٤ قواعد جوهرية لتذكر أحكام صلاة العيد بسهولة:\n\n١. وضع اليدين وقبضهما عند بداية الصلاة قبل الاستفتاح وقبل التكبيرات الزائدة.\n٢. قبض اليدين في التكبيرة الزائدة الثالثة بالركعة الأولى قبل قراءة الفاتحة.\n٣. عدم قبض اليدين وإسدالهما في التكبيرات الثلاث الأخيرة بالركعة الثانية قبل الركوع، والركوع بالرابعة مباشرة.\n٤. أوقات الجهر بالتكبير:\n• عيد الأضحى: من فجر يوم عرفة (٩ ذي الحجة) إلى عصر آخر أيام التشريق (١٣ ذي الحجة) دبر كل صلاة مكتوبة (تكبيرات التشريق) واجب جهراً للرجال وسراً للنساء، وأثناء الخروج لمصلى العيد.\n• عيد الفطر: يجهر بالتكبير من مغرب ليلة العيد عند ثبوت الرؤية حتى خروج الإمام للصلاة في المصلى.",
+      duaArabic = "اللهُ أَكْبَرُ، اللهُ أَكْبَرُ، لَا إِلَهَ إِلَّا اللهُ، وَاللهُ أَكْبَرُ، اللهُ أَكْبَرُ، وَلِلَّهِ الْحَمْدُ",
+      duaPronunciationBn = "আল্লাহু আকবার, আল্লাহু আকবার, লা ইলাহা ইল্লাল্লাহু, ওয়াল্লাহু আকবার, আল্লাহু আকবার, ওয়া লিল্লাহিল হামদ।",
+      duaPronunciationEn = "Allahu Akbar, Allahu Akbar, La ilaha illallahu, Wallahu Akbar, Allahu Akbar, wa lillahil-Hamd.",
+      duaMeaningEn = "Allah is the Greatest, Allah is the Greatest. There is no deity worthy of worship except Allah, and Allah is the Greatest. Allah is the Greatest, and to Allah belongs all praise.",
+      duaMeaningBn = "আল্লাহ সর্বশ্রেষ্ঠ, আল্লাহ সর্বশ্রেষ্ঠ। আল্লাহ ছাড়া কোনো সত্য উপাস্য নেই, আল্লাহ সর্বশ্রেষ্ঠ। আল্লাহ সর্বশ্রেষ্ঠ এবং সমস্ত প্রশংসা কেবল আল্লাহর জন্যই।",
+      duaMeaningAr = "التكبير المطلق والمقيد المأثور في العيدين تعظيماً لله وشكراً له على هدايته وتوفيقه.",
+      steps = listOf(
+        PrayerStep(
+          stepNumber = 1,
+          positionTitleEn = "1. Hand Folding: Before Sana & Extra Takbirs",
+          positionTitleBn = "১. হাত বাঁধা: ছানা ও অতিরিক্ত তাকবীরের পূর্বে",
+          positionTitleAr = "١. قبض اليدين: قبل الاستفتاح والتكبيرات",
+          count = 0,
+          instructionEn = "Fold hands immediately after the opening Takbir (Takbiratul Ihram) to recite Sana before the 3 extra takbirs",
+          instructionBn = "নামায শুরুর প্রথম তাকবীরে (তাকবীরে তাহরীমা) হাত বেঁধে অতিরিক্ত ৩ তাকবীরের পূর্বে ছানা (সুবহানাকা...) পাঠ করুন",
+          instructionAr = "ارفع يديك لتكبيرة الإحرام واقبضهما فوراً لقراءة دعاء الاستفتاح قبل التكبيرات الزائدة"
+        ),
+        PrayerStep(
+          stepNumber = 2,
+          positionTitleEn = "2. Hand Folding: On 3rd Extra Takbir Before Qirat",
+          positionTitleBn = "২. হাত বাঁধা: অতিরিক্ত ৩য় তাকবীরে কিরাআতের পূর্বে",
+          positionTitleAr = "٢. قبض اليدين: في التكبيرة الثالثة قبل القراءة",
+          count = 3,
+          instructionEn = "Raise hands 3 times: leave hands down on 1st & 2nd, but FOLD HANDS on the 3rd takbir before Surah Fatiha!",
+          instructionBn = "১ম ও ২য় তাকবীরে হাত কান পর্যন্ত তুলে ছেড়ে দিন; কিন্তু ৩য় তাকবীরে কিরাআত/ফাতিহার পূর্বে অবশ্যই হাত বাঁধুন!",
+          instructionAr = "ارفع يديك ٣ مرات: اسدلهما في الأولى والثانية، واقبضهما في التكبيرة الثالثة قبل قراءة الفاتحة!"
+        ),
+        PrayerStep(
+          stepNumber = 3,
+          positionTitleEn = "3. 1st Rak'ah: Recitation, Ruku & Sujood",
+          positionTitleBn = "৩. ১ম রাকা'আত: কিরাআত, রুকূ ও দুই সিজদা",
+          positionTitleAr = "٣. الركعة الأولى: القراءة والركوع والسجود",
+          count = 0,
+          instructionEn = "Imam recites Surah Al-Fatiha & another Surah loudly; complete Ruku and 2 Sujoods as normal",
+          instructionBn = "ইমামের সূরা ফাতিহা ও কিরাআত শুনুন; স্বাভাবিকভাবে রুকূ ও দুই সিজদা শেষ করে ২য় রাকা'আতে দাঁড়ান",
+          instructionAr = "استمع لقراءة الإمام وأتم الركوع والسجدتين ثم قم للركعة الثانية"
+        ),
+        PrayerStep(
+          stepNumber = 4,
+          positionTitleEn = "4. 2nd Rak'ah: Recitation First (Hands Folded)",
+          positionTitleBn = "৪. ২য় রাকা'আত: শুরুতে কিরাআত (হাত বাঁধা অবস্থায়)",
+          positionTitleAr = "٤. الركعة الثانية: القراءة أولاً واليدان مقبوضتان",
+          count = 0,
+          instructionEn = "Imam recites Surah Al-Fatiha and another Surah first with hands folded (no extra takbirs at start)",
+          instructionBn = "কোনো অতিরিক্ত তাকবীর ছাড়া শুরুতেই হাত বাঁধা অবস্থায় ইমাম সাহেব সূরা ফাতিহা ও অন্য সূরা তিলাওয়াত করবেন",
+          instructionAr = "يبدأ الإمام بقراءة الفاتحة وسورة واليدان مقبوضتان قبل أي تكبيرات"
+        ),
+        PrayerStep(
+          stepNumber = 5,
+          positionTitleEn = "5. NO Hand Folding in Last 3 Takbirs (Before Ruku)",
+          positionTitleBn = "৫. শেষ ৩ তাকবীরে হাত না বাঁধা (রুকূর পূর্বে)",
+          positionTitleAr = "٥. عدم قبض اليدين في التكبيرات الثلاث قبل الركوع",
+          count = 3,
+          instructionEn = "Do NOT fold hands in the last 3 takbirs—leave hands down each time! On the 4th Takbir, bow directly into Ruku!",
+          instructionBn = "কিরাআতের পরের শেষ ৩টি তাকবীরের কোনোটিতেই হাত বাঁধতে হবে না, প্রতিবার ছেড়ে রাখুন; ৪র্থ তাকবীরে সোজা রুকূতে যান!",
+          instructionAr = "لا تقبض يديك في التكبيرات الثلاث الأخيرة واسدلهما، وكبر الرابعة لتهوي إلى الركوع مباشرة!"
+        ),
+        PrayerStep(
+          stepNumber = 6,
+          positionTitleEn = "6. Salam & Listening to the Khutbah",
+          positionTitleBn = "৬. সালাম ও মনোযোগ সহকারে খুতবা শ্রবণ",
+          positionTitleAr = "٦. السلام والاستماع لخطبة العيد",
+          count = 0,
+          instructionEn = "Complete Tashahhud & Salam, then remain seated quietly to listen to the Eid sermon (Listening is Wajib)",
+          instructionBn = "তাশাহহুদ, দুরুদ ও সালাম শেষে চুপচাপ বসে ইমামের খুতবা শুনুন (খুতবা শোনা ওয়াজিব)",
+          instructionAr = "سلّم واجلس منصتاً لسماع خطبة العيد فإن الاستماع لها واجب"
+        ),
+        PrayerStep(
+          stepNumber = 7,
+          positionTitleEn = "7. When to Recite Eid Takbeer Loudly",
+          positionTitleBn = "৭. ঈদের তাকবীর কখন সশব্দে/উচ্চৈঃস্বরে পাঠ করতে হবে",
+          positionTitleAr = "٧. أوقات الجهر بتكبيرات العيد وتشريق الأضحى",
+          count = 0,
+          instructionEn = "Eid al-Adha: Loudly after all 23 fard prayers from 9th Fajr to 13th Asr (Wajib) & walking to Eidgah; Eid al-Fitr: walking to Eidgah (Sunnah)",
+          instructionBn = "ঈদুল আযহায় ৯ই জিলহজ ফজর থেকে ১৩ই জিলহজ আসর পর্যন্ত ২৩ ওয়াক্ত ফরয নামাযের পর পুরুষদের সশব্দে তাকবীর পড়া ওয়াজিব; এবং উভয় ঈদে ঈদগাহে যাওয়ার পথে সশব্দে তাকবীর পাঠ সুন্নাত",
+          instructionAr = "في الأضحى: الجهر دبر الصلوات المفروضة من فجر يوم عرفة لعصر ١٣ ذي الحجة (واجب)، وفي كلا العيدين في طريق المصلى (سنة)"
+        )
+      ),
+      importantNoteEn = null,
+      importantNoteBn = null,
+      importantNoteAr = null
+    ),
+
+    // 2. Salatul Istikhara (ইস্তিখারার নামায)
     ImportantPrayerItem(
       id = "istikhara",
       titleEn = "Salatul Istikhara",

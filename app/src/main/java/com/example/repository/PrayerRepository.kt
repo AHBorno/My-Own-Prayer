@@ -26,6 +26,14 @@ class PrayerRepository(private val context: Context) {
   private val KEY_IFTAR_NOTIF_ENABLED = "key_iftar_notif_enabled"
   private val KEY_PREVIEW_RAMADAN_MODE = "key_preview_ramadan_mode"
 
+  fun isDataSaverEnabled(): Boolean {
+    return com.example.util.DataSaverManager.isDataSaverEnabled(context)
+  }
+
+  fun setDataSaverEnabled(enabled: Boolean) {
+    com.example.util.DataSaverManager.setDataSaverEnabled(context, enabled)
+  }
+
   fun isSuhoorNotificationEnabled(): Boolean {
     return prefs.getBoolean(KEY_SUHOOR_NOTIF_ENABLED, true)
   }

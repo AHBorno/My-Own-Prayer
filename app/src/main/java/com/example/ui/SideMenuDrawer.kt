@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,11 +36,13 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mosque
+import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
@@ -67,7 +70,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -88,11 +93,13 @@ fun SideMenuDrawerContent(
   onRefresh: () -> Unit,
   onOpenCityDialog: () -> Unit,
   onOpenQibla: () -> Unit,
+  onOpenMosqueFinder: () -> Unit = {},
   onOpenHijriCalendar: () -> Unit,
   onOpenImportantPrayers: () -> Unit = {},
   onOpenAlertSound: () -> Unit = {},
   onOpenTasbeeh: () -> Unit = {},
   onCheckUpdates: () -> Unit,
+  onOpenFeatureTips: () -> Unit = {},
   onReportBug: () -> Unit = {},
   onTestNotification: () -> Unit,
   onClose: () -> Unit,
@@ -100,6 +107,8 @@ fun SideMenuDrawerContent(
 ) {
   val lang = uiState.appLanguage
   val currentTheme = uiState.appTheme
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
   ModalDrawerSheet(
     modifier = modifier
@@ -126,7 +135,12 @@ fun SideMenuDrawerContent(
                 )
               )
             )
-            .padding(top = 40.dp, bottom = 20.dp, start = 20.dp, end = 20.dp)
+            .padding(
+              top = if (isLandscape) 18.dp else 40.dp,
+              bottom = if (isLandscape) 12.dp else 20.dp,
+              start = 20.dp,
+              end = 20.dp
+            )
         ) {
           Column(
             modifier = Modifier.fillMaxWidth()
@@ -419,6 +433,18 @@ fun SideMenuDrawerContent(
 
       item {
         DrawerActionItem(
+          iconPainter = painterResource(id = R.drawable.ic_mosque),
+          iconTint = MaterialTheme.colorScheme.primary,
+          iconBgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+          title = AppLanguageHelper.getString("mosque_finder", lang),
+          subtitle = AppLanguageHelper.getString("mosque_finder_sub", lang),
+          onClick = onOpenMosqueFinder,
+          testTag = "drawer_mosque_finder_button"
+        )
+      }
+
+      item {
+        DrawerActionItem(
           icon = Icons.Default.LocationOn,
           title = AppLanguageHelper.getString("select_city", lang),
           subtitle = "${uiState.currentCity.name}, ${uiState.currentCity.country}",
@@ -489,6 +515,26 @@ fun SideMenuDrawerContent(
           subtitle = AppLanguageHelper.getString("report_bug_sub", lang),
           onClick = onReportBug,
           testTag = "drawer_report_bug_button"
+        )
+      }
+
+      item {
+        val uriHandler = LocalUriHandler.current
+        val supportUrl = "https://bhokto.com.bd/pay/thequransite"
+        DrawerActionItem(
+          icon = Icons.Default.Favorite,
+          iconTint = Color(0xFFE11D48),
+          iconBgColor = Color(0xFFE11D48).copy(alpha = 0.12f),
+          title = AppLanguageHelper.getString("support_my_works", lang),
+          subtitle = AppLanguageHelper.getString("support_my_works_sub", lang),
+          onClick = {
+            try {
+              uriHandler.openUri(supportUrl)
+            } catch (e: Exception) {
+              android.util.Log.e("SideMenuDrawer", "Error opening support url", e)
+            }
+          },
+          testTag = "drawer_support_works_button"
         )
       }
 

@@ -39,10 +39,16 @@ object NetworkConnectivityMonitor {
       val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
       val activeNetwork = cm.activeNetwork ?: return false
       val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
-      capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      if (!hasInternet) return false
+      DataSaverManager.isInternetAllowed(context)
     } catch (e: Exception) {
       true
     }
+  }
+
+  fun checkConnectivityNow(context: Context) {
+    _isOnline.value = isOnlineNow(context)
   }
 
   fun startMonitoring(

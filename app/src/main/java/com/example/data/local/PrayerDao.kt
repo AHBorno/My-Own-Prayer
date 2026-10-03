@@ -32,6 +32,9 @@ interface PrayerDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertPrayerTimes(prayerEntity: PrayerEntity)
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(prayerEntities: List<PrayerEntity>)
+
   @Query("DELETE FROM daily_prayer_times WHERE date < :beforeDate")
   suspend fun deleteOldPrayers(beforeDate: String)
 }

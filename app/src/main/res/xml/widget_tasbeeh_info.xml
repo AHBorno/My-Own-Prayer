@@ -6,6 +6,7 @@
     android:minWidth="140dp"
     android:minHeight="110dp"
     android:previewImage="@drawable/ic_tasbeeh"
+    android:previewLayout="@layout/widget_tasbeeh"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="2"
     android:targetCellHeight="2"

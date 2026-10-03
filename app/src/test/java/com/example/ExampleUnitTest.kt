@@ -70,8 +70,8 @@ class ExampleUnitTest {
     assertTrue("Sunrise between 05:30 and 06:00", times.sunrise in "05:30".."06:00")
     // Dhuhr should be around ~11:45-12:00 PM
     assertTrue("Dhuhr between 11:30 and 12:15", times.dhuhr in "11:30".."12:15")
-    // Asr should be around ~15:00-15:30 (03:00-03:30 PM)
-    assertTrue("Asr between 15:00 and 15:45", times.asr in "15:00".."15:45")
+    // Asr (Hanafi) should be around ~16:00-16:30 (04:00-04:30 PM)
+    assertTrue("Asr between 16:00 and 16:45", times.asr in "16:00".."16:45")
     // Maghrib should be around ~17:45-18:00 (05:45-06:00 PM)
     assertTrue("Maghrib between 17:40 and 18:10", times.maghrib in "17:40".."18:10")
     // Isha should be around ~18:50-19:15 (06:50-07:15 PM)

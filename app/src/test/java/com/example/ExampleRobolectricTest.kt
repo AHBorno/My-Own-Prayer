@@ -57,9 +57,9 @@ class ExampleRobolectricTest {
     val dhuhrHour = times.dhuhr.split(":")[0].toInt()
     assertEquals(11, dhuhrHour)
 
-    // Asr must be afternoon (~15:15 / 03:15 PM)
+    // Asr in Hanafi must be late afternoon (~16:08 / 04:08 PM)
     val asrHour = times.asr.split(":")[0].toInt()
-    assertEquals(15, asrHour)
+    assertEquals(16, asrHour)
 
     // Maghrib must be evening (~17:52 / 05:52 PM)
     val maghribHour = times.maghrib.split(":")[0].toInt()

@@ -28,6 +28,7 @@
     <application
         android:name=".PrayerApplication"
         android:allowBackup="true"
+        android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -35,6 +36,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -56,6 +58,7 @@
                 <action android:name="com.example.ACTION_TEST_ALARM" />
                 <action android:name="com.example.ACTION_RAMADAN_ALARM" />
                 <action android:name="com.example.ACTION_DAILY_ROLLOVER_ALARM" />
+                <action android:name="com.example.ACTION_FEATURE_TIP_ALARM" />
                 <action android:name="com.example.ACTION_DISMISS_NOTIFICATION" />
                 <action android:name="com.example.ACTION_STOP_AUDIO" />
             </intent-filter>
@@ -87,6 +90,21 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_tasbeeh_info" />
+        </receiver>
+
+        <!-- Mosque Finder Home Screen Widget Provider -->
+        <receiver
+            android:name=".widget.MosqueFinderWidgetProvider"
+            android:exported="true"
+            android:label="@string/mosque_finder">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widget.ACTION_FIND_MOSQUES" />
+                <action android:name="com.example.widget.MOSQUE_WIDGET_PINNED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_mosque_finder_info" />
         </receiver>
 
         <!-- BroadcastReceiver for DownloadManager update completion: automatically triggers package installer dialogue -->

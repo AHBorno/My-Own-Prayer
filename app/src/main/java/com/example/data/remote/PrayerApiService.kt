@@ -46,7 +46,8 @@ interface PrayerApiService {
   suspend fun getTimingsByCity(
     @Query("city") city: String,
     @Query("country") country: String,
-    @Query("method") method: Int = 2 // 2 = Islamic Society of North America (ISNA), 3 = Muslim World League, 4 = Umm Al-Qura
+    @Query("method") method: Int = 1, // 1 = University of Islamic Sciences, Karachi
+    @Query("school") school: Int = 1  // 1 = Hanafi (Default)
   ): AladhanApiResponse
 
   @GET("v1/timings/{timestamp}")
@@ -54,11 +55,38 @@ interface PrayerApiService {
     @Path("timestamp") timestamp: Long,
     @Query("latitude") latitude: Double,
     @Query("longitude") longitude: Double,
-    @Query("method") method: Int = 2
+    @Query("method") method: Int = 1,
+    @Query("school") school: Int = 1  // 1 = Hanafi (Default)
   ): AladhanApiResponse
 
   companion object {
     private const val BASE_URL = "https://api.aladhan.com/"
+
+    val sharedOkHttpClient: OkHttpClient by lazy {
+      OkHttpClient.Builder()
+        .addInterceptor(com.example.util.DataSaverManager.DataSaverInterceptor(com.example.PrayerApplication.instance))
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+    }
+
+    private val sharedMoshi: Moshi by lazy {
+      Moshi.Builder()
+        .addLast(KotlinJsonAdapterFactory())
+        .build()
+    }
+
+    private val sharedRetrofit: Retrofit by lazy {
+      Retrofit.Builder()
+        .baseUrl(BASE_URL)
+        .client(sharedOkHttpClient)
+        .addConverterFactory(MoshiConverterFactory.create(sharedMoshi))
+        .build()
+    }
+
+    val instance: PrayerApiService by lazy {
+      sharedRetrofit.create(PrayerApiService::class.java)
+    }
 
     fun getAladhanMethodForCountry(country: String): Int {
       val c = country.trim().lowercase(java.util.Locale.US)
@@ -80,22 +108,6 @@ interface PrayerApiService {
       }
     }
 
-    fun create(): PrayerApiService {
-      val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
-
-      val moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
-
-      return Retrofit.Builder()
-        .baseUrl(BASE_URL)
-        .client(okHttpClient)
-        .addConverterFactory(MoshiConverterFactory.create(moshi))
-        .build()
-        .create(PrayerApiService::class.java)
-    }
+    fun create(): PrayerApiService = instance
   }
 }

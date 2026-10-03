@@ -242,9 +242,9 @@ object AppLanguageHelper {
         else -> "From sunrise until the sun has risen above the horizon (~15 mins)"
       }
       name.contains("Zenith", ignoreCase = true) -> when (lang) {
-        LANG_BN -> "সূর্য যখন ঠিক মাথার উপরে থাকে যতক্ষণ না যোহর শুরু হয় (~১৫ মিনিট)"
-        LANG_AR -> "عندما تكون الشمس في كبد السماء حتى تميل للظهر (~١٥ دقيقة)"
-        else -> "When the sun is at its exact zenith until it declines into Dhuhr (~15 mins)"
+        LANG_BN -> "সূর্য যখন ঠিক মাথার উপরে থাকে যতক্ষণ না যোহর শুরু হয় (~৫ মিনিট)"
+        LANG_AR -> "عندما تكون الشمس في كبد السماء حتى تميل للظهر (~٥ دقائق)"
+        else -> "When the sun is at its exact zenith until it declines into Dhuhr (~5 mins)"
       }
       else -> when (lang) {
         LANG_BN -> "সূর্যের আলো ফ্যাকাশে হয়ে মাগরিব পর্যন্ত ডোবার সময় (~১৫ মিনিট)"
@@ -468,6 +468,50 @@ object AppLanguageHelper {
 
       // Drawer & Navigation
       "side_menu" -> when (lang) { LANG_BN -> "মেনু"; LANG_AR -> "القائمة"; else -> "Menu" }
+      "settings" -> when (lang) { LANG_BN -> "সেটিংস"; LANG_AR -> "الإعدادات"; else -> "Settings" }
+      "settings_sub" -> when (lang) { LANG_BN -> "ভাষা, থিম, সাউন্ড এবং ডাটা সেভার"; LANG_AR -> "اللغة والمظهر وصوت التنبيه وموفر البيانات"; else -> "Language, Theme, Sound & Data Saver" }
+      "all_settings" -> when (lang) { LANG_BN -> "সকল সেটিংস"; LANG_AR -> "جميع الإعدادات"; else -> "All Settings" }
+      "data_saver" -> when (lang) { LANG_BN -> "ডাটা সেভার"; LANG_AR -> "موفر البيانات"; else -> "Data Saver" }
+      "data_saver_sub" -> when (lang) {
+        LANG_BN -> "মোবাইল ডাটা ও হটস্পটে ইন্টারনেট বন্ধ থাকবে (ওয়াইফাই সচল)"
+        LANG_AR -> "حظر الإنترنت عبر بيانات الهاتف ونقاط الاتصال (الواي فاي يعمل)"
+        else -> "Block mobile data & hotspot internet (Wi-Fi unaffected)"
+      }
+      "data_saver_active_desc" -> when (lang) {
+        LANG_BN -> "চালু: মোবাইল ডাটা বা যেকোনো হটস্পটের সাথে সংযুক্ত থাকলে ইন্টারনেট বন্ধ থাকবে। সাধারণ ওয়াইফাই স্বাভাবিকভাবে চলবে।"
+        LANG_AR -> "مفعل: لن يستخدم التطبيق الإنترنت عبر بيانات الهاتف أو أي نقطة اتصال شخصية. شبكات الواي فاي العادية تعمل دون قيود."
+        else -> "Active: The app won't use internet from mobile data or if connected to any hotspot. Regular Wi-Fi is unaffected."
+      }
+      "data_saver_inactive_desc" -> when (lang) {
+        LANG_BN -> "বন্ধ: সকল ধরণের ইন্টারনেট সংযোগ (মোবাইল ডাটা, হটস্পট এবং ওয়াইফাই) অনুমোদিত।"
+        LANG_AR -> "معطل: استخدام الإنترنت مسموح عبر جميع الاتصالات (بيانات الهاتف، نقطة الاتصال، الواي فاي)."
+        else -> "Inactive: Internet is allowed over all connections (Mobile data, Hotspot, and Wi-Fi)."
+      }
+      "data_saver_mobile_blocked" -> when (lang) {
+        LANG_BN -> "মোবাইল ডাটা সংযুক্ত: ডাটা সেভারের কারণে ইন্টারনেট ব্লক করা হয়েছে"
+        LANG_AR -> "بيانات الهاتف متصلة: تم حظر الإنترنت بسبب تفعيل موفر البيانات"
+        else -> "Connected via Mobile Data: Internet blocked by Data Saver"
+      }
+      "data_saver_hotspot_blocked" -> when (lang) {
+        LANG_BN -> "হটস্পট সংযুক্ত: ডাটা সেভারের কারণে ইন্টারনেট ব্লক করা হয়েছে"
+        LANG_AR -> "نقطة اتصال متصلة: تم حظر الإنترنت بسبب تفعيل موفر البيانات"
+        else -> "Connected via Hotspot: Internet blocked by Data Saver"
+      }
+      "data_saver_wifi_active" -> when (lang) {
+        LANG_BN -> "ওয়াইফাই সংযুক্ত: ইন্টারনেট সচল রয়েছে (ওয়াইফাই বাধামুক্ত)"
+        LANG_AR -> "متصل بشبكة واي فاي: الإنترنت يعمل بحرية (الواي فاي غير مقيد)"
+        else -> "Connected via Wi-Fi: Internet active (Wi-Fi unaffected)"
+      }
+      "support_my_works" -> when (lang) {
+        LANG_BN -> "আমার কাজগুলোকে সমর্থন করুন"
+        LANG_AR -> "ادعم أعمالي"
+        else -> "Support My Works"
+      }
+      "support_my_works_sub" -> when (lang) {
+        LANG_BN -> "bhokto.com.bd/pay/thequransite"
+        LANG_AR -> "bhokto.com.bd/pay/thequransite"
+        else -> "bhokto.com.bd/pay/thequransite"
+      }
       "language" -> when (lang) { LANG_BN -> "ভাষা নির্বাচন"; LANG_AR -> "اللغة"; else -> "Language" }
       "theme" -> when (lang) { LANG_BN -> "থিম ও ডিসপ্লে"; LANG_AR -> "المظهر والسمة"; else -> "Theme" }
       "light_theme" -> when (lang) { LANG_BN -> "লাইট থিম"; LANG_AR -> "الوضع الفاتح"; else -> "Light Theme" }
@@ -477,6 +521,35 @@ object AppLanguageHelper {
       "refreshing" -> when (lang) { LANG_BN -> "রিফ্রেশ হচ্ছে..."; LANG_AR -> "جاري التحديث..."; else -> "Refreshing..." }
       "pull_to_refresh_hint" -> when (lang) { LANG_BN -> "রিফ্রেশ করতে নিচে টানুন"; LANG_AR -> "اسحب للأسفل للتحديث"; else -> "Pull down to refresh schedule" }
       "qibla_compass" -> when (lang) { LANG_BN -> "কিবলা কম্পাস"; LANG_AR -> "بوصلة القبلة"; else -> "Qibla Compass" }
+      "mosque_finder" -> when (lang) { LANG_BN -> "মসজিদ সন্ধান"; LANG_AR -> "البحث عن المساجد"; else -> "Mosque Finder" }
+      "mosque_finder_sub" -> when (lang) { LANG_BN -> "কাছের মসজিদ ও অফলাইন ম্যাপ"; LANG_AR -> "المساجد القريبة والخرائط بدون إنترنت"; else -> "Nearby mosques & offline maps" }
+      "find_nearby_mosques" -> when (lang) { LANG_BN -> "কাছের মসজিদ খুঁজুন"; LANG_AR -> "البحث عن المساجد القريبة"; else -> "Find Nearby Mosques" }
+      "find_nearby_mosques_sub" -> when (lang) {
+        LANG_BN -> "গুগল ম্যাপে আপনার আশেপাশের সকল মসজিদ ও জামাতের স্থান খুঁজুন"
+        LANG_AR -> "ابحث عن أقرب المساجد والمصليات في موقعك الحالي عبر خرائط Google"
+        else -> "Search all mosques & prayer spaces around your current location on Google Maps"
+      }
+      "download_offline_maps" -> when (lang) { LANG_BN -> "অফলাইন ম্যাপ ডাউনলোড করুন"; LANG_AR -> "تحميل الخرائط بدون إنترنت"; else -> "Download Offline Maps" }
+      "download_offline_maps_sub" -> when (lang) {
+        LANG_BN -> "ইন্টারনেট ছাড়াও যে কোনো জায়গায় মসজিদ খুঁজে পেতে ম্যাপের অফলাইন এরিয়া সেভ করুন"
+        LANG_AR -> "احفظ خرائط منطقتك للاستخدام بدون إنترنت لتحديد موقع المساجد في أي وقت"
+        else -> "Save offline map areas to easily find mosques anywhere even without an active internet connection"
+      }
+      "add_mosque_widget" -> when (lang) { LANG_BN -> "মসজিদ সন্ধান উইজেট যোগ করুন"; LANG_AR -> "إضافة أداة البحث عن المساجد"; else -> "Add Mosque Finder Widget" }
+      "add_mosque_widget_sub" -> when (lang) {
+        LANG_BN -> "হোম স্ক্রিনে ১-ট্যাপ শর্টকাট উইজেট যুক্ত করে সাথে সাথে কাছের মসজিদ খুঁজুন"
+        LANG_AR -> "أضف أداة على الشاشة الرئيسية للبحث عن أقرب مسجد بلمسة واحدة"
+        else -> "Add a 1-tap shortcut on your Home Screen to immediately find nearby mosques on Maps"
+      }
+      "open_in_maps" -> when (lang) { LANG_BN -> "ম্যাপে দেখুন"; LANG_AR -> "فتح في الخرائط"; else -> "Open in Maps" }
+      "open_maps" -> when (lang) { LANG_BN -> "ম্যাপ খুলুন"; LANG_AR -> "فتح تطبيق الخرائط"; else -> "Open Maps" }
+      "open_offline_settings" -> when (lang) { LANG_BN -> "ম্যাপ খুলুন"; LANG_AR -> "فتح تطبيق الخرائط"; else -> "Open Maps" }
+      "add_widget_btn" -> when (lang) { LANG_BN -> "হোম স্ক্রিনে যোগ করুন"; LANG_AR -> "إضافة للشاشة الرئيسية"; else -> "Add to Home Screen" }
+      "mosque_widget_pinned_success" -> when (lang) {
+        LANG_BN -> "মসজিদ সন্ধান উইজেট হোম স্ক্রিনে যুক্ত করার অনুরোধ পাঠানো হয়েছে!"
+        LANG_AR -> "تم إرسال طلب إضافة أداة البحث عن المساجد للشاشة الرئيسية!"
+        else -> "Mosque Finder widget pin request sent to Home Screen!"
+      }
       "select_city" -> when (lang) { LANG_BN -> "শহর নির্বাচন"; LANG_AR -> "تحديد المدينة"; else -> "Select City" }
       "check_updates" -> when (lang) { LANG_BN -> "আপডেট পরীক্ষা করুন"; LANG_AR -> "التحقق من التحديثات"; else -> "Check for Updates" }
       "tasbeeh_counter" -> when (lang) { LANG_BN -> "তাসবিহ কাউন্টার"; LANG_AR -> "المسبحة الإلكترونية"; else -> "Tasbeeh Counter" }
@@ -569,7 +642,7 @@ object AppLanguageHelper {
       "ends_at_label" -> when (lang) { LANG_BN -> "শেষ:"; LANG_AR -> "ينتهي:"; else -> "Ends:" }
       "ends_at_prefix" -> when (lang) { LANG_BN -> "শেষ • "; LANG_AR -> "ينتهي • "; else -> "Ends • " }
       "isha_makruh_hero" -> when (lang) { LANG_BN -> "পাশাপাশি এশা (মাকরূহ)"; LANG_AR -> "وأيضاً العشاء (مكروه)"; else -> "Also Isha (Makruh)" }
-      "isha_makruh_desc" -> when (lang) { LANG_BN -> "তাহাজ্জুদ চলাকালে এশার ওয়াক্ত মাকরূহ কিন্তু ফজর পর্যন্ত আদায় করা যাবে"; LANG_AR -> "وقت العشاء مكروه أثناء التهجد ولكن يصح أداؤها حتى الفجر"; else -> "Isha is valid until Fajr, but delayed past midnight/Tahajjud is Makruh" }
+      "isha_makruh_desc" -> when (lang) { LANG_BN -> "মধ্যরাতের পর এশার ওয়াক্ত মাকরূহ কিন্তু ফজর পর্যন্ত আদায় করা যাবে"; LANG_AR -> "وقت العشاء مكروه بعد منتصف الليل ولكن يصح أداؤها حتى الفجر"; else -> "Isha is valid until Fajr, but delayed past Islamic midnight is Makruh" }
 
       // City Dialog
       "select_location" -> when (lang) { LANG_BN -> "শহর ও অবস্থান নির্বাচন"; LANG_AR -> "تحديد الموقع والمدينة"; else -> "Select Location" }
@@ -582,7 +655,7 @@ object AppLanguageHelper {
 
       // Important Special Prayers
       "important_prayers" -> when (lang) { LANG_BN -> "কিছু গুরুত্বপূর্ণ সালাত"; LANG_AR -> "صلوات مهمة ومأثورة"; else -> "Important Special Prayers" }
-      "important_prayers_sub" -> when (lang) { LANG_BN -> "ইস্তিখারা, সালাতুল হাজাত ও সালাতুত তাসবীহ"; LANG_AR -> "الاستخارة، صلاة الحاجة، صلاة التسابيح"; else -> "Istikhara, Salatul Hajat & Salatut Tasbih" }
+      "important_prayers_sub" -> when (lang) { LANG_BN -> "ঈদের নামায, ইস্তিখারা, সালাতুল হাজাত ও সালাতুত তাসবীহ"; LANG_AR -> "صلاة العيدين، الاستخارة، صلاة الحاجة والتسابيح"; else -> "Eid Prayer, Istikhara, Salatul Hajat & Salatut Tasbih" }
 
       // Hijri Calendar
       "hijri_calendar" -> when (lang) { LANG_BN -> "হিজরি ক্যালেন্ডার"; LANG_AR -> "التقويم الهجري"; else -> "Hijri Calendar" }

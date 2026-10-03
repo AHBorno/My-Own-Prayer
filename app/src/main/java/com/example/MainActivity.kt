@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -48,10 +49,8 @@ class MainActivity : ComponentActivity() {
         else -> systemDark
       }
 
-      // Check if launched from Tasbeeh widget
-      if (intent?.getStringExtra("SOURCE") == "TASBEEH") {
-        viewModel.openTasbeeh()
-      }
+      // Check if launched from Tasbeeh widget or Feature Tip notification
+      handleFeatureIntent(intent, viewModel)
 
       MyApplicationTheme(darkTheme = isDark) {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -65,8 +64,36 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     AlertSoundManager.stopSound()
-    if (intent.getStringExtra("SOURCE") == "TASBEEH") {
-      viewModelInstance?.openTasbeeh()
+    viewModelInstance?.let { vm ->
+      handleFeatureIntent(intent, vm)
+    }
+  }
+
+  private fun handleFeatureIntent(intent: Intent?, viewModel: PrayerViewModel) {
+    if (intent == null) return
+    val source = intent.getStringExtra("SOURCE")
+    val featureKey = intent.getStringExtra("FEATURE_KEY")
+
+    if (source == "TASBEEH" || featureKey == "TASBEEH") {
+      viewModel.openTasbeeh()
+    } else if (source == "FEATURE_TIP" || featureKey != null) {
+      when (featureKey) {
+        "QIBLA" -> viewModel.openQibla()
+        "HIJRI" -> viewModel.openHijri()
+        "IMPORTANT_PRAYERS" -> viewModel.openImportantPrayers()
+        "CUSTOM_SOUND" -> viewModel.openCustomSound()
+        "LANGUAGES" -> viewModel.openLanguage()
+        "BUG_REPORT" -> viewModel.openBugReport()
+        "TASBEEH" -> viewModel.openTasbeeh()
+        "SUPPORT_WORKS" -> {
+          try {
+            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://bhokto.com.bd/pay/thequransite")).apply {
+              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(browserIntent)
+          } catch (_: Exception) {}
+        }
+      }
     }
   }
 
