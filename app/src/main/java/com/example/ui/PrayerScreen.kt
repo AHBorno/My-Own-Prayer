@@ -14,6 +14,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -33,12 +37,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -55,6 +63,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DarkMode
@@ -140,6 +149,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -150,6 +160,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -474,6 +486,16 @@ fun PrayerScreen(
       snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = {
         TopAppBar(
+          modifier = Modifier
+            .fillMaxWidth()
+            .then(
+              if (isLandscape) {
+                Modifier.padding(horizontal = 20.dp)
+              } else {
+                Modifier
+              }
+            ),
+          windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
           colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface
@@ -517,7 +539,7 @@ fun PrayerScreen(
                 )
               }
             } else {
-              Column(modifier = Modifier.padding(end = 4.dp)) {
+              Column(modifier = Modifier.padding(end = 4.dp).widthIn(max = 170.dp)) {
                 Text(
                   text = "My Own Prayer", // App Name MUST NEVER CHANGE
                   style = MaterialTheme.typography.titleMedium,
@@ -548,6 +570,8 @@ fun PrayerScreen(
               )
             }
 
+            Spacer(modifier = Modifier.width(4.dp))
+
             // Qibla Compass button
             IconButton(
               onClick = { showQiblaCompass = true },
@@ -565,6 +589,7 @@ fun PrayerScreen(
 
             // Offline badge indicator (when disconnected)
             if (!uiState.isOnline) {
+              Spacer(modifier = Modifier.width(4.dp))
               Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
@@ -592,6 +617,8 @@ fun PrayerScreen(
                 }
               }
             }
+
+            Spacer(modifier = Modifier.width(6.dp))
 
             // City & Location selector button (compact pill with GPS detector inside)
             Surface(
@@ -627,12 +654,13 @@ fun PrayerScreen(
                   fontWeight = FontWeight.SemiBold,
                   color = MaterialTheme.colorScheme.primary,
                   maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.widthIn(max = 85.dp)
                 )
               }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(if (isLandscape) 16.dp else 4.dp))
           }
         )
       }
@@ -650,22 +678,119 @@ fun PrayerScreen(
             .fillMaxSize()
             .testTag("pull_to_refresh_box")
         ) {
-          val uriHandler = LocalUriHandler.current
-          if (isLandscape) {
-            Row(
-              modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-              horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-              // Left Column (Overview, Banners, Hero Card, Ramadan, Solar Times)
+          Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+          ) {
+            val uriHandler = LocalUriHandler.current
+            if (isLandscape) {
+              Row(
+                modifier = Modifier
+                  .fillMaxHeight()
+                  .fillMaxWidth()
+                  .widthIn(max = 1100.dp)
+                  .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+              ) {
+                // Left Column (Overview, Banners, Hero Card, Ramadan, Solar Times)
+                LazyColumn(
+                  modifier = Modifier
+                    .weight(0.44f)
+                    .fillMaxHeight()
+                    .testTag("landscape_left_pane"),
+                  contentPadding = PaddingValues(vertical = 12.dp),
+                  verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                  prayerStatusBannersSection(
+                    uiState = uiState,
+                    hasLocationPermission = hasLocationPermission,
+                    hasNotificationPermission = hasNotificationPermission,
+                    onGrantLocation = {
+                      locationPermissionLauncher.launch(
+                        arrayOf(
+                          Manifest.permission.ACCESS_FINE_LOCATION,
+                          Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                      )
+                    },
+                    onGrantNotification = {
+                      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    onOpenUpdateDialog = { viewModel.openUpdateDialog() },
+                    onDownloadApk = { url, name ->
+                      AppUpdateManager.startApkDownload(context, url, name)
+                    },
+                    onOpenUri = { url -> uriHandler.openUri(url) }
+                  )
+                  prayerHeroSection(
+                    uiState = uiState,
+                    countdownFlow = viewModel.countdownText,
+                    onOpenQibla = { showQiblaCompass = true },
+                    onOpenCity = { showCityDialog = true }
+                  )
+                  prayerRamadanSection(
+                    uiState = uiState,
+                    onToggleSuhoor = { viewModel.toggleSuhoorNotification(it) },
+                    onToggleIftar = { viewModel.toggleIftarNotification(it) }
+                  )
+                  prayerSolarTimesSection(uiState = uiState)
+                }
+
+                // Right Column (Obligatory, Voluntary, Forbidden, Battery, Testing, Footer)
+                LazyColumn(
+                  modifier = Modifier
+                    .weight(0.56f)
+                    .fillMaxHeight()
+                    .testTag("landscape_right_pane"),
+                  contentPadding = PaddingValues(vertical = 12.dp),
+                  verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                  prayerObligatorySection(
+                    uiState = uiState,
+                    onTogglePrayer = onTogglePrayer
+                  )
+                  prayerVoluntarySection(
+                    uiState = uiState,
+                    onTogglePrayer = onTogglePrayer,
+                    onOpenImportantPrayers = { showImportantPrayersDialog = true }
+                  )
+                  prayerForbiddenSection(
+                    uiState = uiState,
+                    onToggleForbidden = onToggleForbidden
+                  )
+                  prayerBatterySection(uiState = uiState)
+                  prayerTestingSection(
+                    uiState = uiState,
+                    onTriggerTestNotification = { viewModel.triggerImmediateTestNotification() },
+                    onScheduleTestAlarm = { viewModel.scheduleTestAlarm(it) },
+                    onTogglePreviewMode = { viewModel.togglePreviewCloseMode() }
+                  )
+                  prayerFooterSection(
+                    uiState = uiState,
+                    onCheckUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                    onSupportWorks = {
+                      try {
+                        uriHandler.openUri("https://bhokto.com.bd/pay/thequransite")
+                      } catch (e: Exception) {
+                        android.util.Log.e("PrayerScreen", "Error opening support url", e)
+                      }
+                    },
+                    onOpenQuranSite = {
+                      uriHandler.openUri("https://the-quran-site.vercel.app/")
+                    }
+                  )
+                }
+              }
+            } else {
+              // Portrait mode: centered single column layout
               LazyColumn(
                 modifier = Modifier
-                  .weight(0.44f)
                   .fillMaxHeight()
-                  .testTag("landscape_left_pane"),
+                  .fillMaxWidth()
+                  .widthIn(max = 640.dp)
+                  .padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
               ) {
                 prayerStatusBannersSection(
                   uiState = uiState,
@@ -691,7 +816,12 @@ fun PrayerScreen(
                 prayerHeroSection(
                   uiState = uiState,
                   countdownFlow = viewModel.countdownText,
-                  onOpenQibla = { showQiblaCompass = true }
+                  onOpenQibla = { showQiblaCompass = true },
+                  onOpenCity = { showCityDialog = true }
+                )
+                prayerObligatorySection(
+                  uiState = uiState,
+                  onTogglePrayer = onTogglePrayer
                 )
                 prayerRamadanSection(
                   uiState = uiState,
@@ -699,21 +829,6 @@ fun PrayerScreen(
                   onToggleIftar = { viewModel.toggleIftarNotification(it) }
                 )
                 prayerSolarTimesSection(uiState = uiState)
-              }
-
-              // Right Column (Obligatory, Voluntary, Forbidden, Battery, Testing, Footer)
-              LazyColumn(
-                modifier = Modifier
-                  .weight(0.56f)
-                  .fillMaxHeight()
-                  .testTag("landscape_right_pane"),
-                contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-              ) {
-                prayerObligatorySection(
-                  uiState = uiState,
-                  onTogglePrayer = onTogglePrayer
-                )
                 prayerVoluntarySection(
                   uiState = uiState,
                   onTogglePrayer = onTogglePrayer,
@@ -741,87 +856,10 @@ fun PrayerScreen(
                     }
                   },
                   onOpenQuranSite = {
-                    uriHandler.openUri("https://the-quran-site.blogspot.com")
+                    uriHandler.openUri("https://the-quran-site.vercel.app/")
                   }
                 )
               }
-            }
-          } else {
-            // Portrait mode: centered single column layout
-            LazyColumn(
-              modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 640.dp)
-                .padding(horizontal = 16.dp),
-              contentPadding = PaddingValues(vertical = 12.dp),
-              verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-              prayerStatusBannersSection(
-                uiState = uiState,
-                hasLocationPermission = hasLocationPermission,
-                hasNotificationPermission = hasNotificationPermission,
-                onGrantLocation = {
-                  locationPermissionLauncher.launch(
-                    arrayOf(
-                      Manifest.permission.ACCESS_FINE_LOCATION,
-                      Manifest.permission.ACCESS_COARSE_LOCATION
-                    )
-                  )
-                },
-                onGrantNotification = {
-                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                },
-                onOpenUpdateDialog = { viewModel.openUpdateDialog() },
-                onDownloadApk = { url, name ->
-                  AppUpdateManager.startApkDownload(context, url, name)
-                },
-                onOpenUri = { url -> uriHandler.openUri(url) }
-              )
-              prayerHeroSection(
-                uiState = uiState,
-                countdownFlow = viewModel.countdownText,
-                onOpenQibla = { showQiblaCompass = true }
-              )
-              prayerObligatorySection(
-                uiState = uiState,
-                onTogglePrayer = onTogglePrayer
-              )
-              prayerRamadanSection(
-                uiState = uiState,
-                onToggleSuhoor = { viewModel.toggleSuhoorNotification(it) },
-                onToggleIftar = { viewModel.toggleIftarNotification(it) }
-              )
-              prayerSolarTimesSection(uiState = uiState)
-              prayerVoluntarySection(
-                uiState = uiState,
-                onTogglePrayer = onTogglePrayer,
-                onOpenImportantPrayers = { showImportantPrayersDialog = true }
-              )
-              prayerForbiddenSection(
-                uiState = uiState,
-                onToggleForbidden = onToggleForbidden
-              )
-              prayerBatterySection(uiState = uiState)
-              prayerTestingSection(
-                uiState = uiState,
-                onTriggerTestNotification = { viewModel.triggerImmediateTestNotification() },
-                onScheduleTestAlarm = { viewModel.scheduleTestAlarm(it) },
-                onTogglePreviewMode = { viewModel.togglePreviewCloseMode() }
-              )
-              prayerFooterSection(
-                uiState = uiState,
-                onCheckUpdates = { viewModel.checkForAppUpdates(silent = false) },
-                onSupportWorks = {
-                  try {
-                    uriHandler.openUri("https://bhokto.com.bd/pay/thequransite")
-                  } catch (e: Exception) {
-                    android.util.Log.e("PrayerScreen", "Error opening support url", e)
-                  }
-                },
-                onOpenQuranSite = {
-                  uriHandler.openUri("https://the-quran-site.blogspot.com")
-                }
-              )
             }
           }
         }
@@ -1224,7 +1262,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerStatusBannersSe
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerHeroSection(
   uiState: PrayerUiState,
   countdownFlow: StateFlow<String>?,
-  onOpenQibla: () -> Unit
+  onOpenQibla: () -> Unit,
+  onOpenCity: () -> Unit = {}
 ) {
   item(key = "hero_card") {
     NextPrayerHeroCard(
@@ -1237,7 +1276,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerHeroSection(
       cityName = uiState.currentCity.displayName,
       cityLocation = uiState.currentCity,
       appLanguage = uiState.appLanguage,
-      onOpenQibla = onOpenQibla
+      onOpenQibla = onOpenQibla,
+      onOpenCity = onOpenCity
     )
   }
 }
@@ -2377,7 +2417,8 @@ fun ForbiddenRow(
 }
 
 /**
- * Dedicated Card for Solar Events (Sunrise & Sunset).
+ * Live Sun Location & Celestial Sky Arc Card.
+ * Displays real-time sun position along the horizon, elevation angle, solar milestones, and daylight duration.
  */
 @Composable
 fun SolarTimesCard(
@@ -2387,137 +2428,423 @@ fun SolarTimesCard(
 ) {
   val sunriseFormatted = AppLanguageHelper.localizeTime(solarTimes.sunriseFormatted, appLanguage)
   val sunsetFormatted = AppLanguageHelper.localizeTime(solarTimes.sunsetFormatted, appLanguage)
+  val isDark = isSystemInDarkTheme()
+
+  val infiniteTransition = rememberInfiniteTransition(label = "solar_pulse")
+  val pulseAnim by infiniteTransition.animateFloat(
+    initialValue = 1f,
+    targetValue = 1.35f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(1400),
+      repeatMode = RepeatMode.Reverse
+    ),
+    label = "sun_pulse"
+  )
 
   Card(
     colors = CardDefaults.cardColors(
       containerColor = MaterialTheme.colorScheme.surface
     ),
-    shape = RoundedCornerShape(18.dp),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    shape = RoundedCornerShape(22.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
     modifier = modifier.fillMaxWidth()
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
+      // Header: Title, Subtitle, and Live Sun Status Badge
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = AppLanguageHelper.getString("solar_transitions_title", appLanguage),
+            text = AppLanguageHelper.getString("live_sun_section_title", appLanguage),
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
           )
           Text(
-            text = AppLanguageHelper.getString("solar_transitions_subtitle", appLanguage),
+            text = if (solarTimes.isSunAboveHorizon) {
+              "${AppLanguageHelper.getString("sun_above_horizon", appLanguage)} • ${AppLanguageHelper.getString("sun_altitude", appLanguage)} ${AppLanguageHelper.localizeNumbers("${solarTimes.sunAltitudeAngleDegrees.toInt()}°", appLanguage)}"
+            } else {
+              AppLanguageHelper.getString("sun_below_horizon", appLanguage)
+            },
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (solarTimes.isSunAboveHorizon) Color(0xFFD97706) else MaterialTheme.colorScheme.onSurfaceVariant
           )
         }
 
+        Spacer(modifier = Modifier.width(8.dp))
+
         Surface(
-          shape = RoundedCornerShape(8.dp),
-          color = MaterialTheme.colorScheme.primaryContainer
+          shape = RoundedCornerShape(12.dp),
+          color = if (solarTimes.isSunAboveHorizon) Color(0xFFFEF3C7) else MaterialTheme.colorScheme.surfaceVariant
         ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Box(
+              modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (solarTimes.isSunAboveHorizon) Color(0xFFD97706) else Color(0xFF94A3B8))
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+              text = if (solarTimes.isSunAboveHorizon) {
+                AppLanguageHelper.getString("sun_up", appLanguage)
+              } else {
+                AppLanguageHelper.getString("night_time", appLanguage)
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = if (solarTimes.isSunAboveHorizon) Color(0xFF92400E) else MaterialTheme.colorScheme.onSurfaceVariant,
+              fontWeight = FontWeight.Bold
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Live Celestial Arc Canvas
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(125.dp)
+      ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val canvasWidth = size.width
+          val canvasHeight = size.height
+
+          val marginH = 34.dp.toPx()
+          val horizonY = canvasHeight * 0.74f
+          val arcHeight = canvasHeight * 0.58f
+
+          val startX = marginH
+          val endX = canvasWidth - marginH
+          val spanX = endX - startX
+
+          val horizonDashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+          val arcDashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+
+          // 1. Draw dashed horizon line
+          drawLine(
+            color = if (isDark) Color(0x33FFFFFF) else Color(0x28000000),
+            start = Offset(12.dp.toPx(), horizonY),
+            end = Offset(canvasWidth - 12.dp.toPx(), horizonY),
+            strokeWidth = 1.5.dp.toPx(),
+            pathEffect = horizonDashEffect
+          )
+
+          // 2. Draw base celestial sky arc (dotted)
+          val totalSteps = 60
+          val baseArcPath = Path()
+          for (i in 0..totalSteps) {
+            val t = i / totalSteps.toFloat()
+            val px = startX + t * spanX
+            val py = horizonY - 4f * arcHeight * t * (1f - t)
+            if (i == 0) baseArcPath.moveTo(px, py) else baseArcPath.lineTo(px, py)
+          }
+
+          drawPath(
+            path = baseArcPath,
+            color = if (isDark) Color(0x40F59E0B) else Color(0x35F59E0B),
+            style = Stroke(
+              width = 2.dp.toPx(),
+              pathEffect = arcDashEffect,
+              cap = StrokeCap.Round
+            )
+          )
+
+          // 3. If Sun is above horizon: draw filled daylight path and golden active arc
+          if (solarTimes.isSunAboveHorizon) {
+            val progress = solarTimes.currentProgress.coerceIn(0f, 1f)
+            val activeSteps = (progress * totalSteps).toInt().coerceAtLeast(1)
+
+            // Shaded under-curve gradient
+            val fillPath = Path().apply {
+              moveTo(startX, horizonY)
+              for (i in 0..activeSteps) {
+                val t = (i / totalSteps.toFloat()).coerceAtMost(progress)
+                val px = startX + t * spanX
+                val py = horizonY - 4f * arcHeight * t * (1f - t)
+                lineTo(px, py)
+              }
+              val lastX = startX + progress * spanX
+              lineTo(lastX, horizonY)
+              close()
+            }
+
+            drawPath(
+              path = fillPath,
+              brush = Brush.verticalGradient(
+                colors = listOf(
+                  Color(0x30F59E0B),
+                  Color(0x06F59E0B)
+                ),
+                startY = horizonY - arcHeight,
+                endY = horizonY
+              )
+            )
+
+            // Glowing traversed arc stroke
+            val activeArcPath = Path().apply {
+              moveTo(startX, horizonY)
+              for (i in 1..activeSteps) {
+                val t = (i / totalSteps.toFloat()).coerceAtMost(progress)
+                val px = startX + t * spanX
+                val py = horizonY - 4f * arcHeight * t * (1f - t)
+                lineTo(px, py)
+              }
+            }
+
+            drawPath(
+              path = activeArcPath,
+              brush = Brush.horizontalGradient(
+                colors = listOf(
+                  Color(0xFFF59E0B),
+                  Color(0xFFFBBF24),
+                  Color(0xFFFDE047)
+                ),
+                startX = startX,
+                endX = endX
+              ),
+              style = Stroke(
+                width = 3.5.dp.toPx(),
+                cap = StrokeCap.Round
+              )
+            )
+
+            // Live Sun Orb position on arc
+            val sunX = startX + progress * spanX
+            val sunY = horizonY - 4f * arcHeight * progress * (1f - progress)
+
+            // Outer pulsing aura
+            drawCircle(
+              color = Color(0x33F59E0B),
+              radius = 16.dp.toPx() * pulseAnim,
+              center = Offset(sunX, sunY)
+            )
+
+            // Middle glowing halo
+            drawCircle(
+              color = Color(0x66FBBF24),
+              radius = 11.dp.toPx(),
+              center = Offset(sunX, sunY)
+            )
+
+            // Golden Core
+            drawCircle(
+              color = Color(0xFFF59E0B),
+              radius = 7.dp.toPx(),
+              center = Offset(sunX, sunY)
+            )
+
+            // Brilliant white center sparkle
+            drawCircle(
+              color = Color.White,
+              radius = 3.dp.toPx(),
+              center = Offset(sunX, sunY)
+            )
+          } else {
+            // Night-time: Draw subtle sub-horizon night arc and moon position
+            val nightArcHeight = canvasHeight * 0.22f
+            val nightArcPath = Path()
+            for (i in 0..totalSteps) {
+              val t = i / totalSteps.toFloat()
+              val px = startX + t * spanX
+              val py = horizonY + 4f * nightArcHeight * t * (1f - t)
+              if (i == 0) nightArcPath.moveTo(px, py) else nightArcPath.lineTo(px, py)
+            }
+            drawPath(
+              path = nightArcPath,
+              color = if (isDark) Color(0x2860A5FA) else Color(0x203B82F6),
+              style = Stroke(
+                width = 1.5.dp.toPx(),
+                pathEffect = arcDashEffect,
+                cap = StrokeCap.Round
+              )
+            )
+
+            // Center night indicator
+            val moonX = canvasWidth * 0.5f
+            val moonY = horizonY + nightArcHeight * 0.9f
+            drawCircle(
+              color = if (isDark) Color(0x4093C5FD) else Color(0x303B82F6),
+              radius = 8.dp.toPx(),
+              center = Offset(moonX, moonY)
+            )
+            drawCircle(
+              color = if (isDark) Color(0xFF93C5FD) else Color(0xFF60A5FA),
+              radius = 4.dp.toPx(),
+              center = Offset(moonX, moonY)
+            )
+          }
+
+          // Draw ground anchor points at Sunrise and Sunset
+          drawCircle(color = Color(0xFFD97706), radius = 3.dp.toPx(), center = Offset(startX, horizonY))
+          drawCircle(color = Color(0xFFEA580C), radius = 3.dp.toPx(), center = Offset(endX, horizonY))
+        }
+      }
+
+      // Celestial Milestones: Sunrise and Sunset
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        // Sunrise Milestone
+        Column(
+          horizontalAlignment = Alignment.Start
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Outlined.Brightness5,
+              contentDescription = null,
+              tint = Color(0xFFD97706),
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = AppLanguageHelper.getString("sunrise", appLanguage),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1
+            )
+          }
           Text(
-            text = AppLanguageHelper.getString("sun_schedule_badge", appLanguage),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            text = sunriseFormatted.replace(" ", "\u00A0"),
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
+          )
+        }
+
+        // Sunset Milestone
+        Column(
+          horizontalAlignment = Alignment.End
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Outlined.WbTwilight,
+              contentDescription = null,
+              tint = Color(0xFFEA580C),
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = AppLanguageHelper.getString("sunset", appLanguage),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1
+            )
+          }
+          Text(
+            text = sunsetFormatted.replace(" ", "\u00A0"),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
           )
         }
       }
 
       Spacer(modifier = Modifier.height(14.dp))
 
+      // Daylight & Solar Stats Row
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        // Sunrise Column
+        // Total Day Duration
         Surface(
           shape = RoundedCornerShape(12.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
           modifier = Modifier.weight(1f)
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
           ) {
             Box(
               modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
                 .clip(CircleShape)
                 .background(Color(0xFFFEF3C7)),
               contentAlignment = Alignment.Center
             ) {
               Icon(
-                imageVector = Icons.Outlined.Brightness5,
-                contentDescription = "Sunrise",
+                imageVector = Icons.Default.Brightness4,
+                contentDescription = null,
                 tint = Color(0xFFD97706),
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
               )
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = AppLanguageHelper.getString("sunrise", appLanguage),
+                text = AppLanguageHelper.getString("day_length", appLanguage),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
               Text(
-                text = sunriseFormatted.replace(" ", "\u00A0"),
-                style = MaterialTheme.typography.titleMedium,
+                text = AppLanguageHelper.localizeNumbers(solarTimes.dayDurationFormatted, appLanguage).replace(" ", "\u00A0"),
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false
+                maxLines = 1
               )
             }
           }
         }
 
-        // Sunset Column
+        // Remaining Daylight or Night Counter
         Surface(
           shape = RoundedCornerShape(12.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
           modifier = Modifier.weight(1f)
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
           ) {
             Box(
               modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFFFEDD5)),
+                .background(if (solarTimes.isSunAboveHorizon) Color(0xFFFFEDD5) else Color(0xFFDBEAFE)),
               contentAlignment = Alignment.Center
             ) {
               Icon(
-                imageVector = Icons.Outlined.WbTwilight,
-                contentDescription = "Sunset",
-                tint = Color(0xFFEA580C),
-                modifier = Modifier.size(18.dp)
+                imageVector = if (solarTimes.isSunAboveHorizon) Icons.Filled.WbSunny else Icons.Outlined.Nightlight,
+                contentDescription = null,
+                tint = if (solarTimes.isSunAboveHorizon) Color(0xFFEA580C) else Color(0xFF2563EB),
+                modifier = Modifier.size(16.dp)
               )
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = AppLanguageHelper.getString("sunset", appLanguage),
+                text = if (solarTimes.isSunAboveHorizon) {
+                  AppLanguageHelper.getString("daylight_remaining", appLanguage)
+                } else {
+                  AppLanguageHelper.getString("night_until_sunrise", appLanguage)
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
               Text(
-                text = sunsetFormatted.replace(" ", "\u00A0"),
-                style = MaterialTheme.typography.titleMedium,
+                text = AppLanguageHelper.localizeNumbers(solarTimes.daylightRemainingFormatted, appLanguage).replace(" ", "\u00A0"),
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false
+                maxLines = 1
               )
             }
           }
@@ -2538,7 +2865,8 @@ fun NextPrayerHeroCard(
   cityName: String = "Makkah",
   cityLocation: CityLocation = CityLocation.DEFAULT_CITY,
   appLanguage: String = "en",
-  onOpenQibla: () -> Unit = {}
+  onOpenQibla: () -> Unit = {},
+  onOpenCity: () -> Unit = {}
 ) {
   val qiblaBearing = remember(cityLocation) {
     QiblaHelper.calculateQiblaBearing(cityLocation.latitude, cityLocation.longitude)
@@ -2754,7 +3082,11 @@ fun NextPrayerHeroCard(
           Column(horizontalAlignment = Alignment.End) {
             Surface(
               shape = RoundedCornerShape(8.dp),
-              color = Color(0x33FFFFFF)
+              color = Color(0x33FFFFFF),
+              modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { onOpenCity() }
+                .testTag("hero_city_button")
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2762,7 +3094,7 @@ fun NextPrayerHeroCard(
               ) {
                 Icon(
                   imageVector = Icons.Default.LocationOn,
-                  contentDescription = null,
+                  contentDescription = AppLanguageHelper.getString("select_city", appLanguage),
                   tint = Color(0xFFFEF3C7),
                   modifier = Modifier.size(14.dp)
                 )
@@ -2775,6 +3107,13 @@ fun NextPrayerHeroCard(
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.widthIn(max = 110.dp)
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                  imageVector = Icons.Default.KeyboardArrowDown,
+                  contentDescription = null,
+                  tint = Color(0xFFFEF3C7),
+                  modifier = Modifier.size(14.dp)
                 )
               }
             }
@@ -3199,7 +3538,7 @@ fun PrayerRowCard(
 ) {
   val isHighlighted = prayer.isNext
   val isCurrent = prayer.isCurrent
-  val isPassed = prayer.isPassed
+  val isPassed = prayer.isPassed && !isHighlighted && !isCurrent
 
   val cardBg = when {
     isHighlighted -> MaterialTheme.colorScheme.primaryContainer
@@ -3338,8 +3677,10 @@ fun PrayerRowCard(
         val bottomText = when {
           prayer.isMakruh -> AppLanguageHelper.getString("isha_makruh_desc", appLanguage)
           isCurrent -> "${AppLanguageHelper.getString("current_prayer_prefix", appLanguage)}$localizedDesc"
-          localizedDesc.isNotEmpty() -> if (isPassed) "${AppLanguageHelper.getString("passed_prefix", appLanguage)}$localizedDesc" else localizedDesc
+          isHighlighted -> localizedDesc
+          isPassed && localizedDesc.isNotEmpty() -> "${AppLanguageHelper.getString("passed_prefix", appLanguage)}$localizedDesc"
           isPassed -> AppLanguageHelper.getString("passed_label", appLanguage)
+          localizedDesc.isNotEmpty() -> localizedDesc
           else -> ""
         }
 
@@ -3445,39 +3786,85 @@ fun CitySelectionDialog(
     }
   }
 
-  AlertDialog(
+  Dialog(
     onDismissRequest = onDismiss,
-    modifier = Modifier.widthIn(max = if (isLandscape) 520.dp else 420.dp),
-    title = {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-          imageVector = Icons.Default.LocationOn,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = AppLanguageHelper.getString("select_location", appLanguage),
-          style = MaterialTheme.typography.titleLarge
-        )
+    properties = DialogProperties(
+      usePlatformDefaultWidth = false,
+      dismissOnBackPress = true,
+      dismissOnClickOutside = true
+    )
+  ) {
+    Surface(
+      shape = RoundedCornerShape(24.dp),
+      color = MaterialTheme.colorScheme.surface,
+      tonalElevation = 6.dp,
+      modifier = Modifier
+        .fillMaxWidth(if (isLandscape) 0.92f else 0.94f)
+        .widthIn(max = if (isLandscape) 780.dp else 460.dp)
+        .fillMaxHeight(if (isLandscape) 0.94f else 0.84f)
+        .padding(vertical = if (isLandscape) 6.dp else 16.dp)
+        .testTag("city_selection_dialog")
+    ) {
+      @Composable
+      fun DialogHeader() {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+              modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+              contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                imageVector = Icons.Default.LocationOn,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text(
+                text = AppLanguageHelper.getString("select_location", appLanguage),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Text(
+                text = "${AppLanguageHelper.getString("world_cities", appLanguage)} (${AppLanguageHelper.localizeNumbers(filteredCities.size.toString(), appLanguage)})",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+          IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(36.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.Close,
+              contentDescription = AppLanguageHelper.getString("close", appLanguage),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        }
       }
-    },
-    text = {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(max = if (isLandscape) 260.dp else 440.dp)
-      ) {
-        // GPS Auto-detect card (with active location detector)
+
+      @Composable
+      fun GpsCard() {
         Card(
           onClick = onSelectGps,
           colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
           ),
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(14.dp),
           modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp)
             .testTag("gps_dialog_item")
         ) {
           Row(
@@ -3523,14 +3910,15 @@ fun CitySelectionDialog(
             }
           }
         }
+      }
 
-        // Search Bar for 270+ cities
+      @Composable
+      fun CitySearchField() {
         OutlinedTextField(
           value = searchQuery,
           onValueChange = { searchQuery = it },
           modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp)
             .testTag("city_search_input"),
           placeholder = { Text(AppLanguageHelper.getString("search_cities_placeholder", appLanguage)) },
           leadingIcon = {
@@ -3558,37 +3946,26 @@ fun CitySelectionDialog(
             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
           )
         )
+      }
 
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 6.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text(
-            text = "${AppLanguageHelper.getString("world_cities", appLanguage)} (${AppLanguageHelper.localizeNumbers(filteredCities.size.toString(), appLanguage)})",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-          if (searchQuery.isNotBlank()) {
-            Text(
-              text = AppLanguageHelper.getString("filtered", appLanguage),
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.primary
-            )
-          }
-        }
-
+      @Composable
+      fun CityList(modifier: Modifier = Modifier) {
         if (filteredCities.isEmpty()) {
           Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .weight(1f),
+            modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
           ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center
+            ) {
+              Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.size(36.dp)
+              )
+              Spacer(modifier = Modifier.height(8.dp))
               Text(
                 text = AppLanguageHelper.getString("no_cities_found", appLanguage),
                 style = MaterialTheme.typography.bodyMedium,
@@ -3599,23 +3976,21 @@ fun CitySelectionDialog(
           }
         } else {
           LazyColumn(
-            modifier = Modifier
-              .fillMaxWidth()
-              .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
             items(filteredCities, key = { "${it.name}_${it.country}" }) { city ->
               val isSelected = city.name == currentCity.name && city.country == currentCity.country
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .clip(RoundedCornerShape(8.dp))
+                  .clip(RoundedCornerShape(10.dp))
                   .background(
                     if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                    else Color.Transparent
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                   )
                   .clickable { onSelect(city) }
-                  .padding(horizontal = 12.dp, vertical = 8.dp),
+                  .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
               ) {
@@ -3623,7 +3998,7 @@ fun CitySelectionDialog(
                   Text(
                     text = city.name,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                     color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
                            else MaterialTheme.colorScheme.onSurface
                   )
@@ -3646,13 +4021,62 @@ fun CitySelectionDialog(
           }
         }
       }
-    },
-    confirmButton = {
-      TextButton(onClick = onDismiss) {
-        Text(AppLanguageHelper.getString("close", appLanguage))
+
+      if (isLandscape) {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+        ) {
+          DialogHeader()
+          Spacer(modifier = Modifier.height(10.dp))
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+          ) {
+            Column(
+              modifier = Modifier
+                .weight(0.95f)
+                .fillMaxHeight(),
+              verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+              GpsCard()
+              CitySearchField()
+            }
+            Box(
+              modifier = Modifier
+                .weight(1.05f)
+                .fillMaxHeight()
+            ) {
+              CityList()
+            }
+          }
+        }
+      } else {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(18.dp)
+        ) {
+          DialogHeader()
+          Spacer(modifier = Modifier.height(12.dp))
+          GpsCard()
+          Spacer(modifier = Modifier.height(10.dp))
+          CitySearchField()
+          Spacer(modifier = Modifier.height(10.dp))
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f)
+          ) {
+            CityList()
+          }
+        }
       }
     }
-  )
+  }
 }
 
 fun getPrayerIcon(type: PrayerType): ImageVector {

@@ -53,7 +53,14 @@ data class SolarTimes(
   val sunriseFormatted: String = "--:--",
   val sunsetFormatted: String = "--:--",
   val sunriseMillis: Long = 0L,
-  val sunsetMillis: Long = 0L
+  val sunsetMillis: Long = 0L,
+  val solarNoonFormatted: String = "--:--",
+  val solarNoonMillis: Long = 0L,
+  val dayDurationFormatted: String = "",
+  val currentProgress: Float = 0f, // 0.0 at sunrise, 0.5 at solar noon, 1.0 at sunset
+  val isSunAboveHorizon: Boolean = false,
+  val sunAltitudeAngleDegrees: Float = 0f,
+  val daylightRemainingFormatted: String = ""
 )
 
 data class ForbiddenTimeItem(

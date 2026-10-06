@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -124,14 +126,18 @@ fun HijriCalendarDialog(
 
   Dialog(
     onDismissRequest = onDismiss,
-    properties = DialogProperties(usePlatformDefaultWidth = false)
+    properties = DialogProperties(
+      usePlatformDefaultWidth = false,
+      dismissOnBackPress = true,
+      dismissOnClickOutside = true
+    )
   ) {
     Card(
       modifier = Modifier
-        .fillMaxWidth(if (isLandscape) 0.88f else 0.95f)
-        .widthIn(max = 640.dp)
-        .heightIn(max = if (isLandscape) 380.dp else 760.dp)
-        .padding(vertical = if (isLandscape) 8.dp else 16.dp)
+        .fillMaxWidth(if (isLandscape) 0.94f else 0.95f)
+        .widthIn(max = if (isLandscape) 820.dp else 480.dp)
+        .heightIn(max = if (isLandscape) 400.dp else 760.dp)
+        .padding(vertical = if (isLandscape) 4.dp else 16.dp)
         .testTag("hijri_calendar_dialog"),
       shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(
@@ -139,13 +145,9 @@ fun HijriCalendarDialog(
       ),
       elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
     ) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(16.dp)
-          .verticalScroll(rememberScrollState())
-      ) {
-        // --- Top Bar ---
+      // --- Reusable Top Bar Header ---
+      @Composable
+      fun TopBarHeader() {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -154,7 +156,7 @@ fun HijriCalendarDialog(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
               modifier = Modifier
-                .size(38.dp)
+                .size(if (isLandscape) 32.dp else 38.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
               contentAlignment = Alignment.Center
@@ -163,14 +165,14 @@ fun HijriCalendarDialog(
                 imageVector = Icons.Default.CalendarMonth,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(if (isLandscape) 18.dp else 22.dp)
               )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Column {
               Text(
                 text = AppLanguageHelper.getString("hijri_calendar_title", appLanguage),
-                style = MaterialTheme.typography.titleMedium,
+                style = if (isLandscape) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
               )
@@ -184,28 +186,30 @@ fun HijriCalendarDialog(
 
           IconButton(
             onClick = onDismiss,
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp)
           ) {
             Icon(
               imageVector = Icons.Default.Close,
               contentDescription = "Close",
-              tint = MaterialTheme.colorScheme.onSurfaceVariant
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(if (isLandscape) 18.dp else 22.dp)
             )
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // --- Month Header with Navigation & Today Button ---
+      // --- Reusable Month Header with Navigation ---
+      @Composable
+      fun MonthNavigationHeader(isLandscapeMode: Boolean) {
         Surface(
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(14.dp),
           color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
           modifier = Modifier.fillMaxWidth()
         ) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 8.dp, vertical = 8.dp),
+              .padding(horizontal = 6.dp, vertical = if (isLandscapeMode) 4.dp else 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
           ) {
@@ -219,12 +223,13 @@ fun HijriCalendarDialog(
                   currentHijriMonth -= 1
                 }
               },
-              modifier = Modifier.size(36.dp)
+              modifier = Modifier.size(if (isLandscapeMode) 30.dp else 36.dp)
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Previous Month",
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(if (isLandscapeMode) 18.dp else 22.dp)
               )
             }
 
@@ -240,7 +245,7 @@ fun HijriCalendarDialog(
 
               Text(
                 text = "$monthName $yearStr $suffix",
-                style = MaterialTheme.typography.titleMedium,
+                style = if (isLandscapeMode) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
               )
@@ -254,6 +259,7 @@ fun HijriCalendarDialog(
                 Text(
                   text = gregSpan,
                   style = MaterialTheme.typography.labelSmall,
+                  fontSize = if (isLandscapeMode) 10.sp else 11.sp,
                   color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                 )
               }
@@ -269,20 +275,22 @@ fun HijriCalendarDialog(
                   currentHijriMonth += 1
                 }
               },
-              modifier = Modifier.size(36.dp)
+              modifier = Modifier.size(if (isLandscapeMode) 30.dp else 36.dp)
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = "Next Month",
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(if (isLandscapeMode) 18.dp else 22.dp)
               )
             }
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // --- Web Sync Status & Today Quick Button ---
+      // --- Reusable Sync & Today Row ---
+      @Composable
+      fun SyncAndTodayRow(isLandscapeMode: Boolean) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -294,16 +302,16 @@ fun HijriCalendarDialog(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
               verticalAlignment = Alignment.CenterVertically
             ) {
               Icon(
                 imageVector = if (monthData?.isFromWeb == true) Icons.Default.CloudDone else Icons.Default.DarkMode,
                 contentDescription = null,
                 tint = if (monthData?.isFromWeb == true) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(13.dp)
+                modifier = Modifier.size(12.dp)
               )
-              Spacer(modifier = Modifier.width(4.dp))
+              Spacer(modifier = Modifier.width(3.dp))
               Text(
                 text = if (monthData?.isFromWeb == true) {
                   AppLanguageHelper.getString("synced_live", appLanguage)
@@ -312,18 +320,18 @@ fun HijriCalendarDialog(
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp
+                fontSize = 9.sp
               )
-              Spacer(modifier = Modifier.width(4.dp))
+              Spacer(modifier = Modifier.width(3.dp))
               IconButton(
                 onClick = { loadMonth(forceRefresh = true) },
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(14.dp)
               ) {
                 Icon(
                   imageVector = Icons.Default.Refresh,
                   contentDescription = "Refresh from Web",
                   tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(12.dp)
+                  modifier = Modifier.size(11.dp)
                 )
               }
             }
@@ -340,29 +348,31 @@ fun HijriCalendarDialog(
             }
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               verticalAlignment = Alignment.CenterVertically
             ) {
               Icon(
                 imageVector = Icons.Default.Today,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(13.dp)
               )
-              Spacer(modifier = Modifier.width(4.dp))
+              Spacer(modifier = Modifier.width(3.dp))
               Text(
                 text = AppLanguageHelper.getString("today_button", appLanguage),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 10.sp
               )
             }
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // --- Moon Sighting Adjustment Bar (-2, -1, 0, +1, +2) ---
+      // --- Reusable Moon Sighting Adjustment Bar (-2, -1, 0, +1, +2) ---
+      @Composable
+      fun MoonSightingAdjustmentRow(isLandscapeMode: Boolean) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -371,10 +381,11 @@ fun HijriCalendarDialog(
           Text(
             text = AppLanguageHelper.getString("moon_adjustment", appLanguage),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = if (isLandscapeMode) 10.sp else 11.sp
           )
 
-          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             listOf(-2, -1, 0, 1, 2).forEach { adj ->
               val isSelected = (adj == adjustmentDays)
               Surface(
@@ -390,17 +401,18 @@ fun HijriCalendarDialog(
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                   color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                  fontSize = 11.sp,
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                  fontSize = 10.sp,
+                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                 )
               }
             }
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // --- Weekday Headers ---
+      // --- Reusable Weekday Headers ---
+      @Composable
+      fun WeekdayHeadersRow() {
         val weekdayLabels = HijriDateHelper.getWeekdayLabels(appLanguage)
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -410,23 +422,23 @@ fun HijriCalendarDialog(
             val isFriday = (index == 5) // Friday
             Text(
               text = label,
-              style = MaterialTheme.typography.labelMedium,
+              style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
               color = if (isFriday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,
-              modifier = Modifier.weight(1f)
+              modifier = Modifier.weight(1f),
+              fontSize = 11.sp
             )
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // --- Calendar Day Grid (7 Columns) ---
+      // --- Reusable Calendar Day Grid ---
+      @Composable
+      fun CalendarGrid(modifier: Modifier = Modifier, isLandscapeMode: Boolean = false) {
         if (isLoading) {
           Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(200.dp),
+            modifier = modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
           ) {
             CircularProgressIndicator(
@@ -436,37 +448,111 @@ fun HijriCalendarDialog(
           }
         } else {
           val days = monthData?.days ?: emptyList()
-          LazyVerticalGrid(
-            columns = GridCells.Fixed(7),
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(max = 280.dp),
-            userScrollEnabled = false,
-            contentPadding = PaddingValues(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+          Column(
+            modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(3.dp)
           ) {
-            items(days) { day ->
-              val isSelected = (selectedDay?.hijriDay == day.hijriDay && selectedDay?.isCurrentMonth == day.isCurrentMonth)
-              CalendarDayCell(
-                day = day,
-                isSelected = isSelected,
-                appLanguage = appLanguage,
-                onClick = {
-                  if (day.isCurrentMonth) {
-                    selectedDay = day
+            days.chunked(7).forEach { weekDays ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+              ) {
+                weekDays.forEach { day ->
+                  val isSelected = (selectedDay?.hijriDay == day.hijriDay && selectedDay?.isCurrentMonth == day.isCurrentMonth)
+                  Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    CalendarDayCell(
+                      day = day,
+                      isSelected = isSelected,
+                      appLanguage = appLanguage,
+                      onClick = {
+                        if (day.isCurrentMonth) {
+                          selectedDay = day
+                        }
+                      }
+                    )
                   }
                 }
-              )
+                if (weekDays.size < 7) {
+                  repeat(7 - weekDays.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                  }
+                }
+              }
             }
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(12.dp))
+      if (isLandscape) {
+        // Dual-pane side-by-side layout in landscape: Full calendar on left, controls & details on right!
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(14.dp),
+          verticalAlignment = Alignment.Top
+        ) {
+          // Left Pane: Month Nav + Weekdays + 7-Column Grid (entire month visible without cutoff!)
+          Column(
+            modifier = Modifier
+              .weight(1.15f)
+              .fillMaxHeight()
+              .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            MonthNavigationHeader(isLandscapeMode = true)
+            WeekdayHeadersRow()
+            CalendarGrid(
+              modifier = Modifier.fillMaxWidth(),
+              isLandscapeMode = true
+            )
+          }
 
-        // --- Selected Day Detailed Information Card ---
-        selectedDay?.let { day ->
-          SelectedDayDetailCard(day = day, appLanguage = appLanguage)
+          // Right Pane: Top Bar Header, Sync/Today, Moon Adj, Selected Day Detail Card
+          Column(
+            modifier = Modifier
+              .weight(0.85f)
+              .fillMaxHeight()
+              .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            TopBarHeader()
+            SyncAndTodayRow(isLandscapeMode = true)
+            MoonSightingAdjustmentRow(isLandscapeMode = true)
+            selectedDay?.let { day ->
+              SelectedDayDetailCard(day = day, appLanguage = appLanguage)
+            }
+          }
+        }
+      } else {
+        // Single column layout in portrait
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState())
+        ) {
+          TopBarHeader()
+          Spacer(modifier = Modifier.height(14.dp))
+          MonthNavigationHeader(isLandscapeMode = false)
+          Spacer(modifier = Modifier.height(8.dp))
+          SyncAndTodayRow(isLandscapeMode = false)
+          Spacer(modifier = Modifier.height(10.dp))
+          MoonSightingAdjustmentRow(isLandscapeMode = false)
+          Spacer(modifier = Modifier.height(12.dp))
+          WeekdayHeadersRow()
+          Spacer(modifier = Modifier.height(6.dp))
+          CalendarGrid(
+            modifier = Modifier.fillMaxWidth(),
+            isLandscapeMode = false
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+          selectedDay?.let { day ->
+            SelectedDayDetailCard(day = day, appLanguage = appLanguage)
+          }
         }
       }
     }

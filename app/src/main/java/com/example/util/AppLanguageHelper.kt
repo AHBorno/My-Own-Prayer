@@ -618,6 +618,21 @@ object AppLanguageHelper {
       "solar_transitions_title" -> when (lang) { LANG_BN -> "সূর্যোদয় ও সূর্যাস্ত"; LANG_AR -> "الشروق والغروب"; else -> "Solar Transitions" }
       "solar_transitions_subtitle" -> when (lang) { LANG_BN -> "দিগন্তে জ্যোতির্বিজ্ঞানিক সৌর অবস্থান"; LANG_AR -> "أوقات حركة الشمس في الأفق"; else -> "Astronomical horizon timings" }
       "sun_schedule_badge" -> when (lang) { LANG_BN -> "সৌর সময়সূচি"; LANG_AR -> "مواقيت الشمس"; else -> "Sun Schedule" }
+      "live_sun_position" -> when (lang) { LANG_BN -> "লাইভ সূর্যের অবস্থান"; LANG_AR -> "موقع الشمس الحي"; else -> "Live Sun Position" }
+      "live_sun_section_title" -> when (lang) { LANG_BN -> "লাইভ সূর্যের অবস্থান ও গতিপথ"; LANG_AR -> "موقع الشمس ومسارها الحي"; else -> "Live Sun Location & Solar Path" }
+      "live_sun_section_subtitle" -> when (lang) { LANG_BN -> "দিগন্তে সূর্যের রিয়েল-টাইম অবস্থান ও নিষিদ্ধ সময়"; LANG_AR -> "الموقع المباشر للشمس في الأفق وأوقات الكراهة"; else -> "Real-time solar position & forbidden intervals" }
+      "sun_above_horizon" -> when (lang) { LANG_BN -> "সূর্য দিগন্তের উপরে"; LANG_AR -> "الشمس فوق الأفق"; else -> "Sun above horizon" }
+      "sun_below_horizon" -> when (lang) { LANG_BN -> "সূর্য দিগন্তের নিচে (রাত্রি)"; LANG_AR -> "الشمس تحت الأفق (ليلاً)"; else -> "Sun below horizon (Night)" }
+      "horizon_line" -> when (lang) { LANG_BN -> "দিগন্তরেখা"; LANG_AR -> "خط الأفق"; else -> "Horizon" }
+      "solar_noon_zawal" -> when (lang) { LANG_BN -> "দ্বিপ্রহর (জাওয়াল)"; LANG_AR -> "زوال الشمس"; else -> "Solar Noon (Zawal)" }
+      "sun_altitude" -> when (lang) { LANG_BN -> "উন্নতি কোণ"; LANG_AR -> "زاوية الارتفاع"; else -> "Altitude" }
+      "elapsed" -> when (lang) { LANG_BN -> "অতিবাহিত"; LANG_AR -> "مضى"; else -> "elapsed" }
+      "night_until_sunrise" -> when (lang) { LANG_BN -> "সূর্যোদয় পর্যন্ত বাকি"; LANG_AR -> "حتى الشروق"; else -> "until sunrise" }
+      "daylight_remaining" -> when (lang) { LANG_BN -> "অবশিষ্ট দিবালোক"; LANG_AR -> "ضوء النهار المتبقي"; else -> "Daylight Remaining" }
+      "day_length" -> when (lang) { LANG_BN -> "দিবালোকের দৈর্ঘ্য"; LANG_AR -> "طول النهار"; else -> "Day Length" }
+      "solar_noon" -> when (lang) { LANG_BN -> "দ্বিপ্রহর (সৌর দুপুর)"; LANG_AR -> "منتصف النهار"; else -> "Solar Noon" }
+      "sun_up" -> when (lang) { LANG_BN -> "সূর্য দৃশ্যমান"; LANG_AR -> "الشمس طالعة"; else -> "Daylight" }
+      "night_time" -> when (lang) { LANG_BN -> "রাত্রি"; LANG_AR -> "الليل"; else -> "Night" }
       "sunrise" -> when (lang) { LANG_BN -> "সূর্যোদয়"; LANG_AR -> "الشروق"; else -> "Sunrise" }
       "sunset" -> when (lang) { LANG_BN -> "সূর্যাস্ত"; LANG_AR -> "الغروب"; else -> "Sunset" }
       "voluntary_prayers_title" -> when (lang) { LANG_BN -> "নফল সালাত"; LANG_AR -> "صلاة التطوع والنوافل"; else -> "Voluntary Prayers (Nawafil)" }
