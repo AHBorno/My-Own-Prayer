@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.model.CityLocation
 import com.example.data.model.HijriCalendarDay
 import com.example.data.model.HijriMonthData
 import com.example.util.AppLanguageHelper
@@ -82,12 +83,30 @@ import java.util.Date
 @Composable
 fun HijriCalendarDialog(
   appLanguage: String,
+  currentCity: CityLocation = CityLocation.DEFAULT_CITY,
+  onAdjustmentChanged: ((Int) -> Unit)? = null,
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
 
-  var adjustmentDays by remember { mutableIntStateOf(HijriDateHelper.getAdjustment(context)) }
+  var isAutoAdjustment by remember {
+    mutableStateOf(HijriDateHelper.isAutoAdjustmentEnabled(context))
+  }
+  var adjustmentDays by remember {
+    mutableIntStateOf(HijriDateHelper.getAdjustment(context))
+  }
+
+  // Automatically update moon sighting adjustment from live data on opening
+  LaunchedEffect(Unit) {
+    if (isAutoAdjustment) {
+      val updatedAdj = HijriDateHelper.syncAutoAdjustment(context, currentCity.name, currentCity.country)
+      if (updatedAdj != adjustmentDays) {
+        adjustmentDays = updatedAdj
+        onAdjustmentChanged?.invoke(updatedAdj)
+      }
+    }
+  }
 
   // Initial today Hijri date
   val initialToday = remember(adjustmentDays) {
@@ -324,7 +343,18 @@ fun HijriCalendarDialog(
               )
               Spacer(modifier = Modifier.width(3.dp))
               IconButton(
-                onClick = { loadMonth(forceRefresh = true) },
+                onClick = {
+                  if (isAutoAdjustment) {
+                    coroutineScope.launch {
+                      val synced = HijriDateHelper.syncAutoAdjustment(context, currentCity.name, currentCity.country, force = true)
+                      adjustmentDays = synced
+                      onAdjustmentChanged?.invoke(synced)
+                      loadMonth(forceRefresh = true)
+                    }
+                  } else {
+                    loadMonth(forceRefresh = true)
+                  }
+                },
                 modifier = Modifier.size(14.dp)
               ) {
                 Icon(
@@ -370,42 +400,120 @@ fun HijriCalendarDialog(
         }
       }
 
-      // --- Reusable Moon Sighting Adjustment Bar (-2, -1, 0, +1, +2) ---
+      // --- Reusable Moon Sighting Adjustment Bar (Auto, -2, -1, 0, +1, +2) ---
       @Composable
       fun MoonSightingAdjustmentRow(isLandscapeMode: Boolean) {
-        Row(
+        Column(
           modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
+          verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-          Text(
-            text = AppLanguageHelper.getString("moon_adjustment", appLanguage),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = if (isLandscapeMode) 10.sp else 11.sp
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Text(
+              text = AppLanguageHelper.getString("moon_adjustment", appLanguage),
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = if (isLandscapeMode) 10.sp else 11.sp
+            )
 
-          Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            listOf(-2, -1, 0, 1, 2).forEach { adj ->
-              val isSelected = (adj == adjustmentDays)
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(3.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              // 1. "Auto" button with sparkles icon and current auto-calculated offset
+              val isAutoSelected = isAutoAdjustment
               Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.clickable {
-                  adjustmentDays = adj
-                  HijriDateHelper.setAdjustment(context, adj)
-                }
+                color = if (isAutoSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                  .clickable {
+                    isAutoAdjustment = true
+                    HijriDateHelper.setAutoAdjustmentEnabled(context, true)
+                    val autoDays = HijriDateHelper.getAdjustment(context)
+                    adjustmentDays = autoDays
+                    onAdjustmentChanged?.invoke(autoDays)
+                    loadMonth(forceRefresh = true)
+                  }
+                  .testTag("hijri_auto_adjustment_button")
               ) {
-                Text(
-                  text = if (adj > 0) "+$adj" else "$adj",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                  color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                  fontSize = 10.sp,
-                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                )
+                Row(
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = "Auto",
+                    modifier = Modifier.size(10.dp),
+                    tint = if (isAutoSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+                  )
+                  Text(
+                    text = "${AppLanguageHelper.getString("auto_pill", appLanguage)}${if (isAutoSelected) " (${if (adjustmentDays > 0) "+$adjustmentDays" else "$adjustmentDays"})" else ""}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isAutoSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isAutoSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp
+                  )
+                }
+              }
+
+              // 2. Manual offset chips: -2, -1, 0, +1, +2
+              listOf(-2, -1, 0, 1, 2).forEach { adj ->
+                val isSelected = (!isAutoAdjustment && adj == adjustmentDays)
+                Surface(
+                  shape = RoundedCornerShape(6.dp),
+                  color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                  modifier = Modifier
+                    .clickable {
+                      isAutoAdjustment = false
+                      adjustmentDays = adj
+                      HijriDateHelper.setManualAdjustment(context, adj)
+                      onAdjustmentChanged?.invoke(adj)
+                      loadMonth(forceRefresh = true)
+                    }
+                    .testTag("hijri_adj_${adj}")
+                ) {
+                  Text(
+                    text = if (adj > 0) "+$adj" else "$adj",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                  )
+                }
               }
             }
+          }
+
+          // Descriptive status row explaining the automatic moon sighting adjustment
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            Icon(
+              imageVector = if (isAutoAdjustment) Icons.Default.AutoAwesome else Icons.Default.DarkMode,
+              contentDescription = null,
+              tint = if (isAutoAdjustment) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+              modifier = Modifier.size(11.dp)
+            )
+            Text(
+              text = if (isAutoAdjustment) {
+                AppLanguageHelper.getString("auto_moon_sighting_desc", appLanguage)
+              } else {
+                AppLanguageHelper.getString("manual_moon_sighting_desc", appLanguage)
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = if (isAutoAdjustment) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+              fontSize = 9.5.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
           }
         }
       }

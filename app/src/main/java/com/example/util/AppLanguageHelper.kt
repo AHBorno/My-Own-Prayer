@@ -469,7 +469,27 @@ object AppLanguageHelper {
       // Drawer & Navigation
       "side_menu" -> when (lang) { LANG_BN -> "মেনু"; LANG_AR -> "القائمة"; else -> "Menu" }
       "settings" -> when (lang) { LANG_BN -> "সেটিংস"; LANG_AR -> "الإعدادات"; else -> "Settings" }
-      "settings_sub" -> when (lang) { LANG_BN -> "ভাষা, থিম, সাউন্ড এবং ডাটা সেভার"; LANG_AR -> "اللغة والمظهر وصوت التنبيه وموفر البيانات"; else -> "Language, Theme, Sound & Data Saver" }
+      "settings_sub" -> when (lang) { LANG_BN -> "ভাষা, থিম, নোটিফিকেশন অগ্রাধিকার, সাউন্ড ও ডাটা সেভার"; LANG_AR -> "اللغة والمظهر وأولوية الإشعارات وصوت التنبيه وموفر البيانات"; else -> "Language, Theme, Notification Priority, Sound & Data Saver" }
+      "notification_priority" -> when (lang) { LANG_BN -> "নোটিফিকেশন অগ্রাধিকার"; LANG_AR -> "أولوية الإشعارات"; else -> "Notification Priority" }
+      "notification_priority_sub" -> when (lang) { LANG_BN -> "অন্যান্য অ্যাপের তুলনায় নোটিফিকেশন কীভাবে প্রদর্শিত হবে"; LANG_AR -> "تحديد أولوية ظهور الإشعارات على شاشتك"; else -> "Set how prayer notifications appear on your screen" }
+      "priority_high" -> when (lang) { LANG_BN -> "উচ্চ (High)"; LANG_AR -> "عالية (High)"; else -> "High" }
+      "priority_high_desc" -> when (lang) {
+        LANG_BN -> "সবসময় অন্যান্য অ্যাপের নোটিফিকেশনের উপরে থাকবে (শব্দসহ পপ-আপ)"
+        LANG_AR -> "تظهر دائماً في المقدمة فوق إشعارات التطبيقات الأخرى (مع صوت)"
+        else -> "Always above other app notifications (Heads-up alert with sound)"
+      }
+      "priority_normal" -> when (lang) { LANG_BN -> "স্বাভাবিক (Normal)"; LANG_AR -> "عادية (Normal)"; else -> "Normal" }
+      "priority_normal_desc" -> when (lang) {
+        LANG_BN -> "শব্দসহ স্বাভাবিক নোটিফিকেশন বারে আসবে"
+        LANG_AR -> "إشعار قياسي مع صوت في شريط الإشعارات"
+        else -> "Standard notification with sound"
+      }
+      "priority_silent" -> when (lang) { LANG_BN -> "নীরব (Silent)"; LANG_AR -> "صامتة (Silent)"; else -> "Silent" }
+      "priority_silent_desc" -> when (lang) {
+        LANG_BN -> "কোনো শব্দ ছাড়াই স্বাভাবিক নোটিফিকেশন বারে আসবে"
+        LANG_AR -> "إشعار قياسي بدون صوت (صامت)"
+        else -> "Normal notification without sound"
+      }
       "all_settings" -> when (lang) { LANG_BN -> "সকল সেটিংস"; LANG_AR -> "جميع الإعدادات"; else -> "All Settings" }
       "data_saver" -> when (lang) { LANG_BN -> "ডাটা সেভার"; LANG_AR -> "موفر البيانات"; else -> "Data Saver" }
       "data_saver_sub" -> when (lang) {
@@ -502,15 +522,60 @@ object AppLanguageHelper {
         LANG_AR -> "متصل بشبكة واي فاي: الإنترنت يعمل بحرية (الواي فاي غير مقيد)"
         else -> "Connected via Wi-Fi: Internet active (Wi-Fi unaffected)"
       }
+      "github_token_title" -> when (lang) {
+        LANG_BN -> "প্রাইভেট গিটহাব টোকেন (Private Repo Token)"
+        LANG_AR -> "رمز وصول GitHub للمستودعات الخاصة"
+        else -> "GitHub Personal Access Token"
+      }
+      "github_token_desc" -> when (lang) {
+        LANG_BN -> "প্রাইভেট গিটহাব রিপোজিটরি থেকে আপডেট চেক ও ডাউনলোড করতে টোকেন দিন"
+        LANG_AR -> "مطلوب للمستودعات الخاصة للتحقق من التحديثات وتنزيلها"
+        else -> "Required for private GitHub repositories to check and download APK updates"
+      }
+      "disable_feature_notifications" -> when (lang) {
+        LANG_BN -> "ফিচার নোটিফিকেশন বন্ধ করুন"
+        LANG_AR -> "تعطيل إشعارات الميزات"
+        else -> "Disable feature notifications"
+      }
+      "disable_feature_notifications_desc" -> when (lang) {
+        LANG_BN -> "দৈনিক ফিচার ডিসকভারি টিপস এবং নোটিফিকেশন বন্ধ রাখবে"
+        LANG_AR -> "إيقاف تلقي إشعارات ونصائح اكتشاف الميزات اليومية"
+        else -> "Stop receiving daily feature discovery tips and notifications"
+      }
       "support_my_works" -> when (lang) {
         LANG_BN -> "আমার কাজগুলোকে সমর্থন করুন"
         LANG_AR -> "ادعم أعمالي"
         else -> "Support My Works"
       }
       "support_my_works_sub" -> when (lang) {
-        LANG_BN -> "bhokto.com.bd/pay/thequransite"
-        LANG_AR -> "bhokto.com.bd/pay/thequransite"
-        else -> "bhokto.com.bd/pay/thequransite"
+        LANG_BN -> "www.supportkori.com/thequransite"
+        LANG_AR -> "www.supportkori.com/thequransite"
+        else -> "www.supportkori.com/thequransite"
+      }
+      "support_popup_title" -> when (lang) {
+        LANG_BN -> "এই প্রজেক্টকে সমর্থন করুন ❤️"
+        LANG_AR -> "ادعم هذا المشروع ❤️"
+        else -> "Support This Project ❤️"
+      }
+      "support_popup_desc" -> when (lang) {
+        LANG_BN -> "বিজ্ঞাপনমুক্ত এবং নতুন ফিচারে সমৃদ্ধ রাখতে এই প্রজেক্টকে সমর্থন ও সহযোগিতা করুন।"
+        LANG_AR -> "ساهم في استمرار التطبيق مجاناً وبدون إعلانات من خلال دعم هذا المشروع."
+        else -> "Help keep this app ad-free and continually updated with new features by supporting this project."
+      }
+      "support_popup_btn_support" -> when (lang) {
+        LANG_BN -> "আমার কাজকে সমর্থন করুন"
+        LANG_AR -> "ادعم أعمالي"
+        else -> "Support My Works"
+      }
+      "support_popup_btn_not_now" -> when (lang) {
+        LANG_BN -> "এখন নয়"
+        LANG_AR -> "ليس الآن"
+        else -> "Not Now"
+      }
+      "support_popup_btn_never" -> when (lang) {
+        LANG_BN -> "কখনো নয়"
+        LANG_AR -> "إطلاقاً"
+        else -> "Never"
       }
       "language" -> when (lang) { LANG_BN -> "ভাষা নির্বাচন"; LANG_AR -> "اللغة"; else -> "Language" }
       "theme" -> when (lang) { LANG_BN -> "থিম ও ডিসপ্লে"; LANG_AR -> "المظهر والسمة"; else -> "Theme" }
@@ -651,13 +716,19 @@ object AppLanguageHelper {
       "next_badge" -> when (lang) { LANG_BN -> "পরবর্তী"; LANG_AR -> "التالي"; else -> "NEXT" }
       "current_badge" -> when (lang) { LANG_BN -> "চলতি"; LANG_AR -> "الحالي"; else -> "CURRENT" }
       "makruh_badge" -> when (lang) { LANG_BN -> "মাকরূহ"; LANG_AR -> "مكروه"; else -> "Makruh" }
+      "makruh_soon_badge" -> when (lang) { LANG_BN -> "⏰ শীঘ্রই মাকরূহ • দ্রুত পড়ুন"; LANG_AR -> "⏰ يقترب وقت الكراهة • صلِّ الآن"; else -> "⏰ Makruh Soon • Pray Soon" }
+      "pray_soon_badge" -> when (lang) { LANG_BN -> "দ্রুত পড়ুন"; LANG_AR -> "صلِّ الآن"; else -> "Pray Soon" }
+      "makruh_time_label" -> when (lang) { LANG_BN -> "মাকরূহ:"; LANG_AR -> "المكروه:"; else -> "Makruh:" }
       "passed_label" -> when (lang) { LANG_BN -> "ওয়াক্ত অতিক্রান্ত"; LANG_AR -> "مضت"; else -> "Passed" }
       "passed_prefix" -> when (lang) { LANG_BN -> "অতিক্রান্ত • "; LANG_AR -> "مضت • "; else -> "Passed • " }
       "current_prayer_prefix" -> when (lang) { LANG_BN -> "চলতি ওয়াক্ত • "; LANG_AR -> "الوقت الحالي • "; else -> "Current Prayer • " }
       "ends_at_label" -> when (lang) { LANG_BN -> "শেষ:"; LANG_AR -> "ينتهي:"; else -> "Ends:" }
       "ends_at_prefix" -> when (lang) { LANG_BN -> "শেষ • "; LANG_AR -> "ينتهي • "; else -> "Ends • " }
       "isha_makruh_hero" -> when (lang) { LANG_BN -> "পাশাপাশি এশা (মাকরূহ)"; LANG_AR -> "وأيضاً العشاء (مكروه)"; else -> "Also Isha (Makruh)" }
+      "isha_makruh_soon_hero" -> when (lang) { LANG_BN -> "• ⏳ দ্রুত পড়ুন: মাকরূহ শুরু হবে %s-এ"; LANG_AR -> "• ⏳ بادر بالصلاة: تبدأ الكراهة الساعة %s"; else -> "• ⏳ Pray Soon: Makruh begins at %s" }
       "isha_makruh_desc" -> when (lang) { LANG_BN -> "মধ্যরাতের পর এশার ওয়াক্ত মাকরূহ কিন্তু ফজর পর্যন্ত আদায় করা যাবে"; LANG_AR -> "وقت العشاء مكروه بعد منتصف الليل ولكن يصح أداؤها حتى الفجر"; else -> "Isha is valid until Fajr, but delayed past Islamic midnight is Makruh" }
+      "isha_makruh_soon_desc" -> when (lang) { LANG_BN -> "ইসলামিক মধ্যরাতে (%s) মাকরূহ ওয়াক্ত শুরু। উত্তম সময় শেষ হওয়ার পূর্বেই দ্রুত আদায় করে নিন।"; LANG_AR -> "يبدأ وقت الكراهة عند منتصف الليل الإسلامي (%s). بادر بالصلاة قبل خروج وقت الاختيار."; else -> "Makruh begins at Islamic midnight (%s). Pray soon before preferred time ends." }
+      "isha_makruh_active_desc" -> when (lang) { LANG_BN -> "বর্তমানে মাকরূহ সময়ে রয়েছে (%s-এর পর)। বিলম্ব না করে ফজরের পূর্বেই আদায় করে নিন।"; LANG_AR -> "الوقت الآن مكروه (بعد %s). صلِّ قبل طلوع الفجر دون تأخير."; else -> "Currently in Makruh time (past %s). Pray before Fajr without further delay." }
 
       // City Dialog
       "select_location" -> when (lang) { LANG_BN -> "শহর ও অবস্থান নির্বাচন"; LANG_AR -> "تحديد الموقع والمدينة"; else -> "Select Location" }
@@ -679,6 +750,18 @@ object AppLanguageHelper {
       "hijri_calendar_subtitle" -> when (lang) { LANG_BN -> "ইসলামিক ক্যালেন্ডার ও গুরুত্বপূর্ণ দিনসমূহ"; LANG_AR -> "التقويم الإسلامي والمناسبات الدينية"; else -> "Islamic calendar & important dates" }
       "white_days" -> when (lang) { LANG_BN -> "আইয়ামে বিজ (সাদা দিনসমূহ - নফল রোজা)"; LANG_AR -> "الأيام البيض (صيام مستحب)"; else -> "Ayyam al-Beed (White Days Fasting)" }
       "moon_adjustment" -> when (lang) { LANG_BN -> "চাঁদ দেখার সমন্বয় (দিন):"; LANG_AR -> "تعديل رؤية الهلال:"; else -> "Moon Sighting Adj (days):" }
+      "auto_pill" -> when (lang) { LANG_BN -> "স্বয়ংক্রিয়"; LANG_AR -> "تلقائي"; else -> "Auto" }
+      "auto_moon_sighting" -> when (lang) { LANG_BN -> "লাইভ চাঁদ দেখা স্বয়ংক্রিয় সিঙ্ক"; LANG_AR -> "مزامنة رؤية الهلال الحية"; else -> "Live Moon Sighting Auto-Sync" }
+      "auto_moon_sighting_desc" -> when (lang) {
+        LANG_BN -> "✓ স্থানীয় চাঁদ দেখার ভিত্তিতে স্বয়ংক্রিয়ভাবে সমন্বয় করা হয়েছে"
+        LANG_AR -> "✓ تم التعديل تلقائياً بناءً على رؤية الهلال المحلية"
+        else -> "✓ Automatically adjusted based on local moon sighting"
+      }
+      "manual_moon_sighting_desc" -> when (lang) {
+        LANG_BN -> "ম্যানুয়াল সমন্বয় সক্রিয় • চাঁদ দেখার সাথে মেলাতে 'স্বয়ংক্রিয়' চাপুন"
+        LANG_AR -> "التعديل اليدوي مفعّل • انقر على 'تلقائي' للمزامنة مع الهلال"
+        else -> "Manual adjustment active • Tap 'Auto' to sync with local moon sighting"
+      }
       "synced_live" -> when (lang) { LANG_BN -> "ওয়েব সিঙ্ক"; LANG_AR -> "محدث مباشر"; else -> "Web Sync" }
       "today_button" -> when (lang) { LANG_BN -> "আজ"; LANG_AR -> "اليوم"; else -> "Today" }
       "day_suffix" -> when (lang) { LANG_BN -> "হিজরি"; LANG_AR -> "هـ"; else -> "AH" }
@@ -714,6 +797,21 @@ object AppLanguageHelper {
         LANG_BN -> "সঠিক সময়ে নামাজের অ্যালার্ট পেতে নোটিফিকেশন অনুমতি প্রদান করুন।"
         LANG_AR -> "اسمح بالإشعارات لتصلك تنبيهات الصلاة بدقة في وقتها."
         else -> "Allow notifications so exact prayer alerts can be delivered on time."
+      }
+      "exact_alarm_permission_needed" -> when (lang) {
+        LANG_BN -> "সঠিক সময়ের অ্যালার্ম অনুমতি প্রয়োজন"
+        LANG_AR -> "مطلوب إذن المنبهات الدقيقة"
+        else -> "Exact Alarm Permission Needed"
+      }
+      "exact_alarm_permission_desc" -> when (lang) {
+        LANG_BN -> "কোনো নামাজের অ্যালার্ট যেন মিস বা দেরি না হয়, সেজন্য অ্যালার্ম ও রিমাইন্ডার অনুমতি চালু করুন।"
+        LANG_AR -> "فعّل إذن المنبهات والتذكيرات لضمان عدم تفويت أو تأخير أي إشعار صلاة."
+        else -> "Allow Alarms & Reminders so prayer notifications fire on the exact second without system delay."
+      }
+      "exact_alarm_permission_btn" -> when (lang) {
+        LANG_BN -> "অ্যালার্ম চালু করুন"
+        LANG_AR -> "تفعيل المنبهات"
+        else -> "Allow Exact Alarms"
       }
       "grant_permission" -> when (lang) { LANG_BN -> "অনুমতি দিন"; LANG_AR -> "منح الإذن"; else -> "Grant Permission" }
       "update_available_title" -> when (lang) { LANG_BN -> "নতুন আপডেট উপলভ্য"; LANG_AR -> "تحديث جديد متوفر"; else -> "Update Available" }
@@ -831,7 +929,323 @@ object AppLanguageHelper {
         else -> "🌙 Eid Mubarak! Taqabbal Allahu minna wa minkum."
       }
 
+      // Local Mosque Prayer Timings
+      "local_prayer_timings" -> when (lang) {
+        LANG_BN -> "মসজিদের জামাতের সময়সূচী"
+        LANG_AR -> "مواقيت صلاة المسجد"
+        else -> "Local Prayer Timings"
+      }
+      "local_prayer_timings_sub" -> when (lang) {
+        LANG_BN -> "এলাকার মসজিদের নামাজের সময় ও আগাম রিমাইন্ডার"
+        LANG_AR -> "مواقيت جماعة المسجد والتنبيهات المسبقة"
+        else -> "Set local mosque prayer times & advance reminders"
+      }
+      "local_prayer_rules_title" -> when (lang) {
+        LANG_BN -> "আগাম রিমাইন্ডারের নিয়ম"
+        LANG_AR -> "قواعد التنبيه المسبق"
+        else -> "Advance Reminder Rules"
+      }
+      "local_prayer_rules_desc" -> when (lang) {
+        LANG_BN -> "ফজর ও যোহর: ৩০ মিনিট আগে | আসর ও এশা: ১৫ মিনিট আগে | মাগরিব: ৫ মিনিট আগে (ব্যবধান ≤ ৫ মি. হলে মাগরিবেই)"
+        LANG_AR -> "الفجر والظهر: تنبيه قبل ٣٠ دقيقة | العصر والعشاء: قبل ١٥ دقيقة | المغرب: قبل ٥ دقائق (أو مع الأذان إن كان الفارق ≤ ٥ د)"
+        else -> "Fajr & Dhuhr: 30 mins before | Asr & Isha: 15 mins before | Maghrib: 5 mins before (or at Maghrib if gap ≤ 5 mins)"
+      }
+
+      "set_local_time" -> when (lang) {
+        LANG_BN -> "সময় সেট করুন"
+        LANG_AR -> "تحديد الوقت"
+        else -> "Set Time"
+      }
+      "clear_time" -> when (lang) {
+        LANG_BN -> "মুছুন"
+        LANG_AR -> "مسح"
+        else -> "Clear"
+      }
+      "reminder_active" -> when (lang) {
+        LANG_BN -> "রিমাইন্ডার চালু"
+        LANG_AR -> "التنبيه مفعل"
+        else -> "Reminder Active"
+      }
+      "reminder_disabled" -> when (lang) {
+        LANG_BN -> "রিমাইন্ডার বন্ধ"
+        LANG_AR -> "التنبيه معطل"
+        else -> "Reminder Off"
+      }
+      "local_mosque_time_prefix" -> when (lang) {
+        LANG_BN -> "মসজিদ:"
+        LANG_AR -> "المسجد:"
+        else -> "Local:"
+      }
+      "local_time_not_set" -> when (lang) {
+        LANG_BN -> "সেট করা নেই"
+        LANG_AR -> "غير محدد"
+        else -> "Not set"
+      }
+      "local_prayer_saved" -> when (lang) {
+        LANG_BN -> "মসজিদের নামাজের সময় আপডেট করা হয়েছে"
+        LANG_AR -> "تم تحديث موعد صلاة المسجد"
+        else -> "Local prayer timing updated"
+      }
+      "local_prayer_widget_sub" -> when (lang) {
+        LANG_BN -> "রিড-অনলি • অ্যাপ খুলতে ট্যাপ করুন"
+        LANG_AR -> "للقراءة فقط • انقر لفتح التطبيق"
+        else -> "Read-only • Tap to open app"
+      }
+      "add_widget" -> when (lang) {
+        LANG_BN -> "উইজেট যোগ করুন"
+        LANG_AR -> "إضافة أداة"
+        else -> "Add Widget"
+      }
+      "local_widget_manual_guide" -> when (lang) {
+        LANG_BN -> "আপনার হোম স্ক্রিনে লং-প্রেস করে মসজিদের জামাতের উইজেটটি যুক্ত করুন"
+        LANG_AR -> "اضغط مطولاً على الشاشة الرئيسية لإضافة أداة مواقيت المسجد"
+        else -> "Long press on your home screen to add the Local Mosque Timings widget"
+      }
+      "done_btn" -> when (lang) {
+        LANG_BN -> "সম্পন্ন"
+        LANG_AR -> "تم"
+        else -> "Done"
+      }
+      "stale_local_prayer_title" -> when (lang) {
+        LANG_BN -> "🕌 মসজিদের জামাতের সময় আপডেট করুন"
+        LANG_AR -> "🕌 تحديث مواقيت صلاة المسجد"
+        else -> "🕌 Update Local Mosque Prayer Timings"
+      }
+      "stale_local_prayer_body" -> when (lang) {
+        LANG_BN -> "আপনার এলাকার মসজিদের নামাজের সময়সূচী ৩০ দিনের বেশি সময় ধরে পরিবর্তন করা হয়নি। জামাতের সময় পরিবর্তিত হয়েছে কিনা তা মিলিয়ে আপডেট করুন।"
+        LANG_AR -> "لم يتم تحديث مواقيت صلاة المسجد منذ أكثر من ٣٠ يوماً. يرجى مراجعة وتحديث المواقيت في حال طرأ أي تغيير."
+        else -> "Your local mosque prayer times haven't been updated in over 30 days. Please verify if congregation times have changed in your local mosque."
+      }
+
+      // First Launch Setup / Onboarding Screen
+      "setup_welcome_badge" -> when (lang) {
+        LANG_BN -> "প্রাথমিক সেটআপ ও স্বাগতম"
+        LANG_AR -> "الإعداد الأولي والترحيب"
+        else -> "First Launch Setup"
+      }
+      "setup_welcome_subtitle" -> when (lang) {
+        LANG_BN -> "আপনার পছন্দের ভাষা, থিম, লোকেশন ও নোটিফিকেশন সেট করে নিন এবং হোম স্ক্রিন উইজেটগুলো জানুন।"
+        LANG_AR -> "اختر لغتك والمظهر المفضل، وفعّل الموقع والإشعارات، وتعرّف على أدوات الشاشة الرئيسية السهلة."
+        else -> "Personalize your language, theme, permissions, and discover easy-to-use home screen widgets."
+      }
+      "setup_version_prefix" -> when (lang) {
+        LANG_BN -> "অ্যাপ ভার্সন"
+        LANG_AR -> "إصدار التطبيق"
+        else -> "App Version"
+      }
+      "setup_step_1_title" -> when (lang) {
+        LANG_BN -> "১. পছন্দের ভাষা নির্বাচন করুন"
+        LANG_AR -> "١. اختر لغتك المفضلة"
+        else -> "1. Choose Preferred Language"
+      }
+      "setup_step_1_sub" -> when (lang) {
+        LANG_BN -> "অ্যাপের সকল লেখা ও সময় আপনার নির্বাচিত ভাষায় প্রদর্শিত হবে"
+        LANG_AR -> "سيتم عرض جميع المواقيت والتنبيهات باللغة المختارة"
+        else -> "All prayer timings, alerts, and menus will appear in your chosen language"
+      }
+      "setup_step_2_title" -> when (lang) {
+        LANG_BN -> "২. অ্যাপের থিম নির্বাচন করুন"
+        LANG_AR -> "٢. اختر مظهر التطبيق"
+        else -> "2. Choose Preferred Theme"
+      }
+      "setup_step_2_sub" -> when (lang) {
+        LANG_BN -> "দিন বা রাতের জন্য চোখের আরামদায়ক ডিসপ্লে মোড বেছে নিন"
+        LANG_AR -> "اختر الوضع الفاتح أو الداكن أو التلقائي حسب النظام"
+        else -> "Select System Default, Light Mode, or Dark Mode for comfortable viewing"
+      }
+      "setup_step_3_title" -> when (lang) {
+        LANG_BN -> "৩. লোকেশন ও নোটিফিকেশন অনুমতি"
+        LANG_AR -> "٣. أذونات الموقع والإشعارات"
+        else -> "3. Location & Notification Permissions"
+      }
+      "setup_step_3_sub" -> when (lang) {
+        LANG_BN -> "সঠিক সূর্য-ভিত্তিক ওয়াক্ত, কিবলা দিকনির্দেশনা এবং সময়মতো আজান/রিমাইন্ডার পেতে অনুমতি দিন"
+        LANG_AR -> "لضمان دقة مواقيت الصلاة واتجاه القبلة والتنبيهات في وقتها"
+        else -> "Grant access for accurate local prayer calculations, Qibla direction, and timely prayer alerts"
+      }
+      "setup_loc_perm_title" -> when (lang) {
+        LANG_BN -> "লোকেশন অনুমতি (GPS)"
+        LANG_AR -> "إذن الموقع الجغرافي (GPS)"
+        else -> "Location Permission (GPS)"
+      }
+      "setup_loc_perm_desc" -> when (lang) {
+        LANG_BN -> "আপনার বর্তমান শহরের সঠিক নামাজের সময়সূচী, কিবলা কম্পাস এবং কাছের মসজিদ খুঁজতে ব্যবহৃত হয়।"
+        LANG_AR -> "يُستخدم لتحديد مدينتك تلقائياً لحساب مواقيت الصلاة واتجاه القبلة والمساجد القريبة."
+        else -> "Auto-detects your city for accurate prayer timings, Qibla bearing, and nearby mosques."
+      }
+      "setup_notif_perm_title" -> when (lang) {
+        LANG_BN -> "নোটিফিকেশন অনুমতি"
+        LANG_AR -> "إذن الإشعارات والتنبيهات"
+        else -> "Notification Permission"
+      }
+      "setup_notif_perm_desc" -> when (lang) {
+        LANG_BN -> "পাঁচ ওয়াক্ত নামাজ, সাহরি-ইফতার এবং মসজিদের জামাতের আগাম রিমাইন্ডার পেতে প্রয়োজন।"
+        LANG_AR -> "ضروري لتلقي تنبيهات الصلوات الخمس، السحور والإفطار، والتنبيه المسبق لجماعة المسجد."
+        else -> "Required for 5 daily prayer alerts, Suhoor/Iftar reminders, and local mosque Jamaat alerts."
+      }
+      "setup_perm_granted" -> when (lang) {
+        LANG_BN -> "অনুমতি দেওয়া হয়েছে"
+        LANG_AR -> "تم منح الإذن"
+        else -> "Allowed"
+      }
+      "setup_allow_btn" -> when (lang) {
+        LANG_BN -> "অনুমতি দিন"
+        LANG_AR -> "السماح"
+        else -> "Allow"
+      }
+      "setup_allow_all_perms" -> when (lang) {
+        LANG_BN -> "লোকেশন ও নোটিফিকেশন উভয়ই অনুমতি দিন"
+        LANG_AR -> "السماح بالموقع والإشعارات معاً"
+        else -> "Allow Location & Notifications"
+      }
+      "setup_step_4_title" -> when (lang) {
+        LANG_BN -> "৪. হোম স্ক্রিন উইজেট ও কুইক সেটিংস টাইল"
+        LANG_AR -> "٤. أدوات الشاشة الرئيسية ولوحة الإعدادات السريعة"
+        else -> "4. Widgets & Quick Settings Tile"
+      }
+      "setup_step_4_sub" -> when (lang) {
+        LANG_BN -> "অ্যাপ না খুলেই হোম স্ক্রিন উইজেট ও কুইক সেটিংস প্যানেল থেকে দ্রুত ব্যবহার করুন (শূন্য ব্যাকগ্রাউন্ড ব্যাটারি খরচ)"
+        LANG_AR -> "استخدم أدوات الشاشة الرئيسية وبلاط الإعدادات السريعة بنقرة واحدة بدون استهلاك للبطارية"
+        else -> "Access widgets on your home screen and toggle prayer alert priority from Quick Settings with zero background usage"
+      }
+      "setup_widget_1_title" -> when (lang) {
+        LANG_BN -> "মসজিদের জামাতের সময়সূচী উইজেট"
+        LANG_AR -> "أداة مواقيت صلاة المسجد"
+        else -> "Local Mosque Timings Widget"
+      }
+      "setup_widget_1_desc" -> when (lang) {
+        LANG_BN -> "৫ ওয়াক্তের জামাতের সময় ও আগাম রিমাইন্ডার এক পলকে দেখুন। উইজেটটি বড় করলে লেখার আকার (Font Size) স্বয়ংক্রিয়ভাবে আরও বড় হয়!"
+        LANG_AR -> "اعرض مواقيت الجماعة الخمسة والتنبيهات المسبقة. عند تكبير حجم الأداة على الشاشة يكبر حجم الخط تلقائياً!"
+        else -> "Shows all 5 local mosque Jamaat times & reminder badges. Resize the widget larger on your home screen and the font size scales bigger automatically!"
+      }
+      "setup_widget_2_title" -> when (lang) {
+        LANG_BN -> "ডিজিটাল তাসবিহ কাউন্টার উইজেট"
+        LANG_AR -> "أداة عداد التسبيح والأذكار"
+        else -> "Tasbeeh Counter Widget"
+      }
+      "setup_widget_2_desc" -> when (lang) {
+        LANG_BN -> "অ্যাপ না খুলেই হোম স্ক্রিন থেকে ১-ট্যাপে জিকির গণনা করুন, দোয়া পরিবর্তন করুন এবং রিসেট করুন।"
+        LANG_AR -> "سبّح الله مباشرة من الشاشة الرئيسية بنقرة واحدة مع إمكانية تبديل الذكر أو التصفير دون فتح التطبيق."
+        else -> "Count daily Dhikr with 1 tap, switch presets, or reset rounds directly on your home screen without opening the app."
+      }
+      "setup_widget_3_title" -> when (lang) {
+        LANG_BN -> "কাছের মসজিদ খুঁজুন উইজেট"
+        LANG_AR -> "أداة الباحث السريع عن المساجد"
+        else -> "Nearby Mosque Finder Widget"
+      }
+      "setup_widget_3_desc" -> when (lang) {
+        LANG_BN -> "ভ্রমণের সময় বা নতুন স্থানে ১-ট্যাপে গুগল ম্যাপে আপনার আশেপাশের মসজিদগুলো খুঁজে বের করুন।"
+        LANG_AR -> "اعثر على أقرب المساجد إليك عبر خرائط Google بنقرة واحدة فقط أثناء السفر أو التنقل."
+        else -> "1-tap instant shortcut on your home screen to locate nearby mosques around you on Google Maps."
+      }
+      "setup_qs_tile_title" -> when (lang) {
+        LANG_BN -> "নোটিফিকেশন প্রায়োরিটি কুইক সেটিংস টাইল"
+        LANG_AR -> "بلاط الإعدادات السريعة لأولوية التنبيه"
+        else -> "Notification Priority Quick Tile"
+      }
+      "setup_qs_tile_desc" -> when (lang) {
+        LANG_BN -> "ফোনের কুইক সেটিংস প্যানেলে টাইলটি যোগ করুন—অ্যাপ না খুলেই ১-ট্যাপে হাই, নরমাল ও সাইলেন্ট নোটিফিকেশন পরিবর্তন করুন।"
+        LANG_AR -> "أضف بلاطاً في لوحة الإعدادات السريعة للتبديل بنقرة واحدة بين تنبيهات الصلاة العالية والعادية والصامتة."
+        else -> "Add a Quick Settings panel tile to switch between High, Normal, and Silent prayer notification modes with 1 tap."
+      }
+      "setup_add_qs_tile_btn" -> when (lang) {
+        LANG_BN -> "কুইক টাইল যোগ করুন"
+        LANG_AR -> "إضافة البلاط السريع"
+        else -> "Add Quick Tile"
+      }
+      "setup_qs_tile_added" -> when (lang) {
+        LANG_BN -> "কুইক সেটিংস প্যানেলে 'Prayer Alert Priority' যোগ করা হয়েছে!"
+        LANG_AR -> "تمت إضافة بلاط أولوية تنبيه الصلاة إلى الإعدادات السريعة!"
+        else -> "Added Prayer Alert Priority to Quick Settings!"
+      }
+      "setup_qs_tile_already_added" -> when (lang) {
+        LANG_BN -> "এই কুইক সেটিংস টাইলটি ইতিমধ্যেই যোগ করা রয়েছে।"
+        LANG_AR -> "بلاط الإعدادات السريعة مضاف بالفعل."
+        else -> "This Quick Settings tile is already added."
+      }
+      "setup_qs_tile_manual_guide" -> when (lang) {
+        LANG_BN -> "স্ট্যাটাস বার নিচে টেনে Edit (পেন্সিল) আইকনে ট্যাপ করুন এবং 'Prayer Alert Priority' টাইলটি টেনে উপরে আনুন।"
+        LANG_AR -> "اسحب لوحة الإعدادات السريعة للأسفل واضغط على تعديل لإضافة بلاط 'Prayer Alert Priority'."
+        else -> "Swipe down Quick Settings, tap Edit (pencil icon), and drag 'Prayer Alert Priority' into your active tiles."
+      }
+      "qs_tile_label" -> when (lang) {
+        LANG_BN -> "নামাজের অ্যালার্ট"
+        LANG_AR -> "تنبيه الصلاة"
+        else -> "Prayer Alert"
+      }
+      "qs_tile_priority_high" -> when (lang) {
+        LANG_BN -> "হাই প্রায়োরিটি"
+        LANG_AR -> "أولوية عالية"
+        else -> "High Priority"
+      }
+      "qs_tile_priority_normal" -> when (lang) {
+        LANG_BN -> "নরমাল"
+        LANG_AR -> "عادي"
+        else -> "Normal"
+      }
+      "qs_tile_priority_silent" -> when (lang) {
+        LANG_BN -> "সাইলেন্ট"
+        LANG_AR -> "صامت"
+        else -> "Silent"
+      }
+      "setup_widget_how_to_tip" -> when (lang) {
+        LANG_BN -> "💡 টিপস: যেকোনো উইজেট বা কুইক টাইল বাটনে ট্যাপ করে সহজেই যোগ করুন, অথবা হোম স্ক্রিন Widgets / কুইক সেটিংস Edit থেকে পরেও যোগ করতে পারবেন।"
+        LANG_AR -> "💡 نصيحة: اضغط على أزرار الإضافة أعلاه، أو أضفها لاحقاً من الأدوات (Widgets) وتعديل الإعدادات السريعة."
+        else -> "💡 Tip: Tap 'Add Widget' or 'Add Quick Tile' above, or add them anytime via Home Screen Widgets and Quick Settings Edit."
+      }
+      "setup_get_started_btn" -> when (lang) {
+        LANG_BN -> "শুরু করুন (অ্যাপে প্রবেশ করুন)"
+        LANG_AR -> "ابدأ الآن (الدخول إلى التطبيق)"
+        else -> "Get Started"
+      }
+      "setup_next_btn" -> when (lang) {
+        LANG_BN -> "পরবর্তী"
+        LANG_AR -> "التالي"
+        else -> "Next"
+      }
+      "setup_back_btn" -> when (lang) {
+        LANG_BN -> "পেছনে"
+        LANG_AR -> "رجوع"
+        else -> "Back"
+      }
+      "setup_theme_system_desc" -> when (lang) {
+        LANG_BN -> "ফোনের সিস্টেম সেটিংস অনুযায়ী দিন ও রাতে স্বয়ংক্রিয় পরিবর্তন"
+        LANG_AR -> "يتغير تلقائياً بين الفاتح والداكن حسب إعدادات الجهاز"
+        else -> "Automatically follows your phone's light/dark setting"
+      }
+      "setup_theme_light_desc" -> when (lang) {
+        LANG_BN -> "উজ্জ্বল ও পরিষ্কার দিনের ডিসপ্লে"
+        LANG_AR -> "مظهر نهاري مشرق وواضح"
+        else -> "Crisp and bright daylight display"
+      }
+      "setup_theme_dark_desc" -> when (lang) {
+        LANG_BN -> "চোখের আরাম ও কম আলোতে ব্যাটারি সাশ্রয়ী মোড"
+        LANG_AR -> "مريح للعين وموفر للطاقة في الإضاءة المنخفضة"
+        else -> "Easy on the eyes in low light"
+      }
+
       else -> key
+    }
+  }
+
+  fun getLocalPrayerNotificationTitle(prayerName: String, minutesBefore: Int, lang: String): String {
+    val prayerType = PrayerType.fromName(prayerName)
+    val localizedPrayer = prayerType?.getLocalizedName(lang) ?: prayerName
+    val localizedDigits = localizeNumbers(minutesBefore.toString(), lang)
+    return when (lang) {
+      LANG_BN -> "মসজিদে $localizedPrayer জামাত $localizedDigits মিনিট পর"
+      LANG_AR -> "صلاة $localizedPrayer في المسجد بعد $localizedDigits دقيقة"
+      else -> "$localizedPrayer Mosque Prayer in $minutesBefore minutes"
+    }
+  }
+
+  fun getLocalPrayerNotificationBody(prayerName: String, mosqueTime: String, minutesBefore: Int, lang: String): String {
+    val localizedTime = localizeTime(mosqueTime, lang)
+    val localizedMins = localizeNumbers(minutesBefore.toString(), lang)
+    return when (lang) {
+      LANG_BN -> "মসজিদে জামাত: $localizedTime ($localizedMins মিনিট বাকি)। নামাজের প্রস্তুতি নিন।"
+      LANG_AR -> "موعد صلاة الجماعة الساعة $localizedTime (متبقي $localizedMins دقيقة). استعد للصلاة!"
+      else -> "Local prayer at $localizedTime (in $minutesBefore mins). Prepare for prayer!"
     }
   }
 }

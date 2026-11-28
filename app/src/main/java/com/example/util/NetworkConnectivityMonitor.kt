@@ -41,10 +41,16 @@ object NetworkConnectivityMonitor {
       val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
       val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
       if (!hasInternet) return false
+      val isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+      if (!isValidated) return false
       DataSaverManager.isInternetAllowed(context)
     } catch (e: Exception) {
-      true
+      false
     }
+  }
+
+  fun notifyOffline() {
+    _isOnline.value = false
   }
 
   fun checkConnectivityNow(context: Context) {
@@ -69,21 +75,21 @@ object NetworkConnectivityMonitor {
 
     val callback = object : ConnectivityManager.NetworkCallback() {
       override fun onAvailable(network: Network) {
-        Log.d(TAG, "Network available: Device has active connection")
+        Log.d(TAG, "Network available: Checking if active connection has validated internet")
         handleNetworkAvailability(appContext, onInternetRestored)
       }
 
       override fun onLost(network: Network) {
         Log.d(TAG, "Network lost: Device disconnected from internet")
-        _isOnline.value = isOnlineNow(appContext)
+        _isOnline.value = false
       }
 
       override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-        val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        if (hasInternet && !_isOnline.value) {
+        val online = isOnlineNow(appContext)
+        if (online && !_isOnline.value) {
           handleNetworkAvailability(appContext, onInternetRestored)
         } else {
-          _isOnline.value = hasInternet
+          _isOnline.value = online
         }
       }
     }
@@ -101,6 +107,12 @@ object NetworkConnectivityMonitor {
     context: Context,
     onInternetRestored: (suspend () -> Unit)?
   ) {
+    val online = isOnlineNow(context)
+    if (!online) {
+      _isOnline.value = false
+      return
+    }
+
     val wasOffline = !_isOnline.value
     _isOnline.value = true
 

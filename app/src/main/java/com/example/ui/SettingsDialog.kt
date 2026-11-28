@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,8 +31,12 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsBrightness
@@ -49,6 +54,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -71,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.util.AlertSoundManager
 import com.example.util.AppLanguageHelper
+import com.example.util.FeatureNotificationHelper
+import com.example.update.AppUpdateManager
 
 /**
  * Unified Settings Dialog containing:
@@ -84,9 +93,11 @@ fun SettingsDialog(
   currentLanguage: String,
   currentTheme: String,
   isDataSaverEnabled: Boolean,
+  notificationPriority: String = "high",
   onLanguageSelected: (String) -> Unit,
   onThemeSelected: (String) -> Unit,
   onDataSaverToggled: (Boolean) -> Unit,
+  onNotificationPrioritySelected: (String) -> Unit = {},
   onOpenDetailedSoundDialog: () -> Unit = {},
   onDismiss: () -> Unit
 ) {
@@ -347,6 +358,142 @@ fun SettingsDialog(
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis
                     )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // ----------------------------------------------------
+        // NOTIFICATION PRIORITY SETTINGS
+        // ----------------------------------------------------
+        Card(
+          shape = RoundedCornerShape(16.dp),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_card_priority")
+        ) {
+          Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.PriorityHigh,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+              )
+              Column {
+                Text(
+                  text = AppLanguageHelper.getString("notification_priority", currentLanguage),
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                  text = AppLanguageHelper.getString("notification_priority_sub", currentLanguage),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val priorityOptions = listOf(
+              Triple("high", AppLanguageHelper.getString("priority_high", currentLanguage), AppLanguageHelper.getString("priority_high_desc", currentLanguage)),
+              Triple("normal", AppLanguageHelper.getString("priority_normal", currentLanguage), AppLanguageHelper.getString("priority_normal_desc", currentLanguage)),
+              Triple("silent", AppLanguageHelper.getString("priority_silent", currentLanguage), AppLanguageHelper.getString("priority_silent_desc", currentLanguage))
+            )
+
+            Column(
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              priorityOptions.forEach { (key, title, desc) ->
+                val isSelected = notificationPriority == key
+                val icon = when (key) {
+                  "high" -> Icons.Default.NotificationsActive
+                  "normal" -> Icons.Default.Notifications
+                  else -> Icons.Default.NotificationsOff
+                }
+
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                  border = BorderStroke(
+                    width = if (isSelected) 1.5.dp else 1.dp,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                  ),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onNotificationPrioritySelected(key) }
+                    .testTag("settings_priority_option_$key")
+                ) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                    RadioButton(
+                      selected = isSelected,
+                      onClick = { onNotificationPrioritySelected(key) },
+                      colors = RadioButtonDefaults.colors(
+                        selectedColor = MaterialTheme.colorScheme.primary,
+                        unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                      )
+                    )
+
+                    Icon(
+                      imageVector = icon,
+                      contentDescription = null,
+                      tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(20.dp)
+                    )
+
+                    Column(modifier = Modifier.weight(1f)) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                      ) {
+                        Text(
+                          text = title,
+                          style = MaterialTheme.typography.bodyMedium,
+                          fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                          color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        )
+                        if (key == "high") {
+                          Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 2.dp)
+                          ) {
+                            Text(
+                              text = "TOP",
+                              style = MaterialTheme.typography.labelSmall,
+                              fontWeight = FontWeight.Bold,
+                              color = MaterialTheme.colorScheme.onPrimary,
+                              modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                          }
+                        }
+                      }
+                      Text(
+                        text = desc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                      )
+                    }
                   }
                 }
               }
@@ -642,6 +789,101 @@ fun SettingsDialog(
                 )
               }
             }
+          }
+        }
+
+
+
+        // Disable Feature Notifications Toggle Section
+        var disableFeatureNotifications by remember {
+          mutableStateOf(!FeatureNotificationHelper.isTipsEnabled(context))
+        }
+
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = AppLanguageHelper.getString("disable_feature_notifications", currentLanguage),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = AppLanguageHelper.getString("disable_feature_notifications_desc", currentLanguage),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+              checked = disableFeatureNotifications,
+              onCheckedChange = { checked ->
+                disableFeatureNotifications = checked
+                FeatureNotificationHelper.setTipsEnabled(context, !checked)
+                Toast.makeText(
+                  context,
+                  if (checked) "Feature notifications disabled" else "Feature notifications enabled",
+                  Toast.LENGTH_SHORT
+                ).show()
+              },
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.error,
+                checkedTrackColor = MaterialTheme.colorScheme.errorContainer
+              ),
+              modifier = Modifier.testTag("disable_feature_notifications_switch")
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // GitHub Personal Access Token for Private Repo Updates
+        var githubToken by remember {
+          mutableStateOf(AppUpdateManager.getStoredGitHubToken(context))
+        }
+
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+              text = AppLanguageHelper.getString("github_token_title", currentLanguage),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = AppLanguageHelper.getString("github_token_desc", currentLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            androidx.compose.material3.OutlinedTextField(
+              value = githubToken,
+              onValueChange = { newValue ->
+                githubToken = newValue
+                AppUpdateManager.setStoredGitHubToken(context, newValue)
+              },
+              label = { Text("GitHub Token (ghp_...)") },
+              singleLine = true,
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("github_token_input")
+            )
           }
         }
 

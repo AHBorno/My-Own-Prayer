@@ -4,17 +4,19 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.PrayerScreen
 import com.example.ui.PrayerViewModel
 import com.example.ui.theme.MyApplicationTheme
@@ -25,7 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-  private var viewModelInstance: PrayerViewModel? = null
+  private val viewModel: PrayerViewModel by viewModels()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -33,14 +35,15 @@ class MainActivity : ComponentActivity() {
     enableHighRefreshRate()
     enableEdgeToEdge()
 
+    // Handle launch intent from widget or notification once outside Compose
+    handleFeatureIntent(intent, viewModel)
+
     // Automatically clean up previously downloaded update APKs to reclaim disk space
     CoroutineScope(Dispatchers.IO).launch {
       AppUpdateManager.cleanUpOldApkFiles(applicationContext)
     }
 
     setContent {
-      val viewModel: PrayerViewModel = viewModel()
-      viewModelInstance = viewModel
       val uiState by viewModel.uiState.collectAsStateWithLifecycle()
       val systemDark = isSystemInDarkTheme()
       val isDark = when (uiState.appTheme) {
@@ -49,8 +52,24 @@ class MainActivity : ComponentActivity() {
         else -> systemDark
       }
 
-      // Check if launched from Tasbeeh widget or Feature Tip notification
-      handleFeatureIntent(intent, viewModel)
+      DisposableEffect(isDark) {
+        enableEdgeToEdge(
+          statusBarStyle = SystemBarStyle.auto(
+            lightScrim = android.graphics.Color.TRANSPARENT,
+            darkScrim = android.graphics.Color.TRANSPARENT,
+            detectDarkMode = { isDark }
+          ),
+          navigationBarStyle = SystemBarStyle.auto(
+            lightScrim = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF),
+            darkScrim = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b),
+            detectDarkMode = { isDark }
+          )
+        )
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDark
+        controller.isAppearanceLightNavigationBars = !isDark
+        onDispose {}
+      }
 
       MyApplicationTheme(darkTheme = isDark) {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -64,17 +83,27 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     AlertSoundManager.stopSound()
-    viewModelInstance?.let { vm ->
-      handleFeatureIntent(intent, vm)
-    }
+    handleFeatureIntent(intent, viewModel)
   }
 
   private fun handleFeatureIntent(intent: Intent?, viewModel: PrayerViewModel) {
     if (intent == null) return
     val source = intent.getStringExtra("SOURCE")
     val featureKey = intent.getStringExtra("FEATURE_KEY")
+    val openLocalPrayers = intent.getBooleanExtra("OPEN_LOCAL_PRAYERS", false)
 
-    if (source == "TASBEEH" || featureKey == "TASBEEH") {
+    if (source == null && featureKey == null && !openLocalPrayers) return
+
+    // CRITICAL: Consume and clear intent extras immediately so that
+    // subsequent Activity restores, configuration changes, or recompositions
+    // NEVER re-trigger one-shot feature intents or cause infinite dialog loops!
+    intent.removeExtra("SOURCE")
+    intent.removeExtra("FEATURE_KEY")
+    intent.removeExtra("OPEN_LOCAL_PRAYERS")
+
+    if (openLocalPrayers || source == "LOCAL_PRAYER_NOTIFICATION" || featureKey == "LOCAL_PRAYERS") {
+      viewModel.openLocalPrayers()
+    } else if (source == "TASBEEH" || featureKey == "TASBEEH") {
       viewModel.openTasbeeh()
     } else if (source == "FEATURE_TIP" || featureKey != null) {
       when (featureKey) {
@@ -84,10 +113,12 @@ class MainActivity : ComponentActivity() {
         "CUSTOM_SOUND" -> viewModel.openCustomSound()
         "LANGUAGES" -> viewModel.openLanguage()
         "BUG_REPORT" -> viewModel.openBugReport()
+        "DATA_SAVER" -> viewModel.openSettings()
+        "NOTIFICATION_PRIORITY" -> viewModel.openSettings()
         "TASBEEH" -> viewModel.openTasbeeh()
         "SUPPORT_WORKS" -> {
           try {
-            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://bhokto.com.bd/pay/thequransite")).apply {
+            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.supportkori.com/thequransite")).apply {
               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(browserIntent)
@@ -112,7 +143,19 @@ class MainActivity : ComponentActivity() {
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         val currentDisplay = display
-        val maxMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
+        val currentMode = currentDisplay?.mode
+        val supported = currentDisplay?.supportedModes
+        val maxMode = if (currentMode != null && supported != null) {
+          supported
+            .filter {
+              it.physicalWidth == currentMode.physicalWidth &&
+                it.physicalHeight == currentMode.physicalHeight
+            }
+            .maxByOrNull { it.refreshRate }
+            ?: supported.maxByOrNull { it.refreshRate }
+        } else {
+          supported?.maxByOrNull { it.refreshRate }
+        }
         if (maxMode != null) {
           val params = window.attributes
           params.preferredDisplayModeId = maxMode.modeId
@@ -120,8 +163,18 @@ class MainActivity : ComponentActivity() {
         }
       } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         @Suppress("DEPRECATION")
-        val modes = window.windowManager.defaultDisplay.supportedModes
-        val maxMode = modes?.maxByOrNull { it.refreshRate }
+        val defaultDisplay = window.windowManager.defaultDisplay
+        @Suppress("DEPRECATION")
+        val currentMode = defaultDisplay.mode
+        @Suppress("DEPRECATION")
+        val modes = defaultDisplay.supportedModes
+        val maxMode = modes
+          ?.filter {
+            it.physicalWidth == currentMode.physicalWidth &&
+              it.physicalHeight == currentMode.physicalHeight
+          }
+          ?.maxByOrNull { it.refreshRate }
+          ?: modes?.maxByOrNull { it.refreshRate }
         if (maxMode != null) {
           val params = window.attributes
           params.preferredDisplayModeId = maxMode.modeId

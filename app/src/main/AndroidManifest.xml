@@ -27,10 +27,8 @@
 
     <application
         android:name=".PrayerApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:largeHeap="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -57,6 +55,7 @@
                 <action android:name="com.example.ACTION_PRAYER_ALARM" />
                 <action android:name="com.example.ACTION_TEST_ALARM" />
                 <action android:name="com.example.ACTION_RAMADAN_ALARM" />
+                <action android:name="com.example.ACTION_LOCAL_PRAYER_ALARM" />
                 <action android:name="com.example.ACTION_DAILY_ROLLOVER_ALARM" />
                 <action android:name="com.example.ACTION_FEATURE_TIP_ALARM" />
                 <action android:name="com.example.ACTION_DISMISS_NOTIFICATION" />
@@ -64,15 +63,18 @@
             </intent-filter>
         </receiver>
 
-        <!-- Reschedule alarms when device boots or time changes so notifications are never missed -->
+        <!-- Reschedule alarms when device boots, exact alarm permission changes, or time changes so notifications are never missed -->
         <receiver
             android:name=".receiver.BootCompletedReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
         <!-- Tasbeeh Counter Home Screen Widget Provider -->
@@ -107,6 +109,19 @@
                 android:resource="@xml/widget_mosque_finder_info" />
         </receiver>
 
+        <!-- Local Prayer Timings Home Screen Widget Provider -->
+        <receiver
+            android:name=".widget.LocalPrayerWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_local_prayers_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_local_prayers_info" />
+        </receiver>
+
         <!-- BroadcastReceiver for DownloadManager update completion: automatically triggers package installer dialogue -->
         <receiver
             android:name=".receiver.ApkDownloadReceiver"
@@ -126,6 +141,20 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- Quick Settings Tile for cycling Prayer Notification Priority (High / Normal / Silent) -->
+        <service
+            android:name=".service.NotificationPriorityTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_priority_high"
+            android:label="@string/qs_tile_notification_priority"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="false" />
+        </service>
     </application>
 
 </manifest>

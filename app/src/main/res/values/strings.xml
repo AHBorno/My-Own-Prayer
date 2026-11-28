@@ -4,4 +4,7 @@
     <string name="tasbeeh_counter">Tasbeeh Counter</string>
     <string name="widget_mosque_desc">1-Tap Nearby Mosques &amp; Jamat Finder on Google Maps</string>
     <string name="mosque_finder">Mosque Finder</string>
+    <string name="widget_local_prayers_label">Local Prayer Timings</string>
+    <string name="widget_local_prayers_desc">Shows your local mosque prayer times and advance reminder status.</string>
+    <string name="qs_tile_notification_priority">Prayer Alert Priority</string>
 </resources>

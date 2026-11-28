@@ -41,6 +41,7 @@ object FeatureNotificationHelper {
   private const val KEY_LAST_SENT_DATE = "key_last_feature_tip_date"
   private const val KEY_CURRENT_INDEX = "key_current_feature_index"
   private const val KEY_TIPS_ENABLED = "key_feature_tips_enabled"
+  private const val KEY_LAST_PRAYER_NOTIF_TIME = "key_last_prayer_notification_time"
 
   val FEATURES: List<FeatureTip> = listOf(
     FeatureTip(
@@ -54,6 +55,19 @@ object FeatureNotificationHelper {
       bodyAr = "حدد اتجاه القبلة والكعبة المشرفة بدقة متناهية من أي مكان تتواجد فيه حول العالم عبر بوصلة القبلة المدمجة.",
       featureKey = "QIBLA"
     ),
+    FeatureTip(
+      id = "local_prayer_timings",
+      iconEmoji = "🕌",
+      titleEn = "🕌 Set Local Mosque Prayer Timings",
+      titleBn = "🕌 স্থানীয় মসজিদের জামাতের সময় সেট করুন",
+      titleAr = "🕌 اضبط مواقيت صلاة المسجد المحلي",
+      bodyEn = "Never miss congregation! Set your local mosque prayer times to receive advance reminders, view them directly on your prayer cards, and add the home screen widget.",
+      bodyBn = "জামাত মিস করবেন না! আপনার স্থানীয় মসজিদের জামাতের সময় সেট করুন, আগাম রিমাইন্ডার পান, নামাজের কার্ডে জামাতের সময় দেখুন এবং হোম স্ক্রিন উইজেট যোগ করুন।",
+      bodyAr = "لا تفوت صلاة الجماعة! اضبط مواقيت صلاة المسجد في منطقتك لتلقي تنبيهات مسبقة، وعرضها على بطاقات الصلاة وإضافة أداة الشاشة الرئيسية.",
+      featureKey = "LOCAL_PRAYERS"
+    ),
+
+
     FeatureTip(
       id = "hijri_calendar",
       iconEmoji = "🌙",
@@ -121,14 +135,36 @@ object FeatureNotificationHelper {
       featureKey = "BUG_REPORT"
     ),
     FeatureTip(
+      id = "notification_priority",
+      iconEmoji = "🔔",
+      titleEn = "🔔 Notification Priority",
+      titleBn = "🔔 নোটিফিকেশন অগ্রাধিকার",
+      titleAr = "🔔 أولوية الإشعارات",
+      bodyEn = "Choose how prayer notifications appear on your screen: High (heads-up above other apps), Normal (standard sound), or Silent.",
+      bodyBn = "নামাজের নোটিফিকেশন কীভাবে দেখাবে তা ঠিক করুন: উচ্চ (সবসময় উপরে ও শব্দসহ), স্বাভাবিক, অথবা নীরব।",
+      bodyAr = "تحكم في طريقة ظهور إشعارات الصلاة: أولوية عالية (تظهر في المقدمة)، عادية مع صوت، أو صامتة.",
+      featureKey = "NOTIFICATION_PRIORITY"
+    ),
+    FeatureTip(
+      id = "data_saver",
+      iconEmoji = "🛡️",
+      titleEn = "🛡️ Data Saver",
+      titleBn = "🛡️ ডাটা সেভার",
+      titleAr = "🛡️ موفر البيانات",
+      bodyEn = "Save mobile data when connected to mobile data or personal hotspots while keeping unmetered Wi-Fi completely untouched.",
+      bodyBn = "মোবাইল ডাটা বা হটস্পটে সংযুক্ত থাকলে ডাটা সেভ করুন এবং সাধারণ ওয়াইফাই স্বাভাবিক রাখুন।",
+      bodyAr = "وفر بيانات هاتفك عند الاتصال ببيانات الهاتف أو نقاط الاتصال المحمولة مع ترك شبكات الواي فاي العادية دون قيود.",
+      featureKey = "DATA_SAVER"
+    ),
+    FeatureTip(
       id = "support_my_works",
       iconEmoji = "❤️",
-      titleEn = "❤️ Support My Works & Development",
-      titleBn = "❤️ আমার কাজগুলোকে সমর্থন করুন",
-      titleAr = "❤️ ادعم أعمالنا واستمرار التطبيق",
-      bodyEn = "Help keep this app ad-free, battery-friendly, and continually evolving with new features by supporting our independent work.",
-      bodyBn = "বিজ্ঞাপনমুক্ত, ব্যাটারি-বান্ধব এবং নতুন ফিচারে সমৃদ্ধ রাখতে আমাদের ক্ষুদ্র প্রচেষ্টাকে সমর্থন ও সহযোগিতা করুন।",
-      bodyAr = "ساهم في استمرار التطبيق مجاناً وبدون إعلانات وبأعلى كفاءة في استهلاك البطارية من خلال دعم أعمالنا المستقلة.",
+      titleEn = "❤️ Support This Project",
+      titleBn = "❤️ এই প্রজেক্টকে সমর্থন করুন",
+      titleAr = "❤️ ادعم استمرار هذا المشروع",
+      bodyEn = "Enjoying the app? Help keep it ad-free and continually updated by supporting this project with a small contribution.",
+      bodyBn = "অ্যাপটি কি আপনার ভালো লাগছে? এই প্রজেক্টকে সমর্থন করে একে বিজ্ঞাপনমুক্ত ও নিয়মিত আপডেট রাখতে সহযোগিতা করুন।",
+      bodyAr = "هل تستمتع بالتطبيق؟ ساهم في الحفاظ عليه بدون إعلانات ودعمه ليستمر في التطور.",
       featureKey = "SUPPORT_WORKS"
     )
   )
@@ -173,6 +209,65 @@ object FeatureNotificationHelper {
   const val SAFE_WINDOW_END_HOUR = 20   // 8:00 PM
 
   /**
+   * Records when a prayer notification was shown so feature tips are never delivered at or near the same time.
+   */
+  fun recordPrayerNotificationPosted(context: Context) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit().putLong(KEY_LAST_PRAYER_NOTIF_TIME, System.currentTimeMillis()).apply()
+  }
+
+  /**
+   * Checks whether the current time is within bufferMinutes of a recent prayer notification
+   * or a scheduled prayer time today, ensuring feature tips are delivered at a completely separate time.
+   */
+  fun isNearPrayerTime(context: Context, bufferMinutes: Int = 45): Boolean {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val lastPrayerTime = prefs.getLong(KEY_LAST_PRAYER_NOTIF_TIME, 0L)
+    val now = System.currentTimeMillis()
+    val bufferMillis = bufferMinutes * 60 * 1000L
+
+    // 1. If a prayer notification was posted recently within the buffer window
+    if (now >= lastPrayerTime && (now - lastPrayerTime) <= bufferMillis) {
+      Log.d(TAG, "A prayer notification was posted ${(now - lastPrayerTime) / 60000}m ago; deferring feature tip.")
+      return true
+    }
+
+    // 2. Check today's database prayer times to verify we are not within bufferMinutes of an upcoming or just-passed prayer
+    try {
+      val db = com.example.data.local.PrayerDatabase.getDatabase(context)
+      val repo = com.example.repository.PrayerRepository(context)
+      val city = repo.getSelectedCity()
+      val cityTz = TimeZone.getTimeZone(city.timeZoneId)
+      val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }
+      val todayDateStr = sdf.format(Date(now))
+      val entity = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        db.prayerDao().getPrayerTimesForDateSync(todayDateStr)
+      }
+      if (entity != null) {
+        val prayerTimes = listOf(
+          entity.fajr,
+          entity.sunrise,
+          entity.dhuhr,
+          entity.asr,
+          entity.maghrib,
+          entity.isha
+        )
+        for (timeStr in prayerTimes) {
+          val millis = com.example.alarm.PrayerAlarmScheduler.parsePrayerTimeToMillis(todayDateStr, timeStr, cityTz)
+          if (kotlin.math.abs(now - millis) <= bufferMillis) {
+            Log.d(TAG, "Current time is within $bufferMinutes mins of prayer time ($timeStr); deferring feature tip.")
+            return true
+          }
+        }
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "Could not check proximity to prayer times: ${e.message}")
+    }
+
+    return false
+  }
+
+  /**
    * Checks whether the current time in the device's local timezone is within safe daytime hours
    * (10:00 AM - 8:00 PM) and NOT during sleep hours.
    */
@@ -183,7 +278,7 @@ object FeatureNotificationHelper {
 
   /**
    * Checks if a daily feature tip was already sent today. If not, sends the next feature notification,
-   * provided it is not currently sleep time.
+   * provided it is daytime and safely separated from all prayer times.
    */
   fun checkAndSendDailyFeatureNotification(context: Context, forceTimeCheck: Boolean = true): Boolean {
     if (!isTipsEnabled(context)) return false
@@ -191,6 +286,12 @@ object FeatureNotificationHelper {
     // Strictly prevent notifications during sleep time (e.g. 8:00 PM to 10:00 AM, especially around 2:00 AM)
     if (forceTimeCheck && !isSafeHourForNotification()) {
       Log.d(TAG, "Current time is within sleep hours (${Calendar.getInstance().get(Calendar.HOUR_OF_DAY)}:00); deferring feature tip to daytime.")
+      return false
+    }
+
+    // Strictly prevent notifications from coinciding with or arriving near any prayer notification
+    if (forceTimeCheck && isNearPrayerTime(context, bufferMinutes = 45)) {
+      Log.d(TAG, "Current time is near a prayer time or prayer notification; deferring feature tip to a distinct time.")
       return false
     }
 
@@ -274,6 +375,7 @@ object FeatureNotificationHelper {
       .build()
 
     try {
+      NotificationManagerCompat.from(context).cancel(com.example.alarm.PrayerNotificationHelper.FORBIDDEN_NOTIFICATION_ID)
       NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
       Log.d(TAG, "Posted feature notification: $title")
     } catch (_: SecurityException) {

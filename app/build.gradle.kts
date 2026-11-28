@@ -17,8 +17,8 @@ android {
     applicationId = "com.theQuranSite.pray"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "1.5 Beta"
+    versionCode = 8
+    versionName = "1.7 Beta"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

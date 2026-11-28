@@ -17,82 +17,168 @@ import com.example.util.AlertSoundManager
 import com.example.util.AppLanguageHelper
 
 object PrayerNotificationHelper {
-  const val CHANNEL_ID = "prayer_time_notifications_v1"
-  const val CHANNEL_ID_CUSTOM = "prayer_time_notifications_custom_v1"
+  // Notification Priority Modes
+  const val PRIORITY_HIGH = "high"
+  const val PRIORITY_NORMAL = "normal"
+  const val PRIORITY_SILENT = "silent"
+
+  // Channel IDs for each priority and sound mode
+  const val CHANNEL_ID_HIGH = "prayer_notifications_high_v1"
+  const val CHANNEL_ID_HIGH_CUSTOM = "prayer_notifications_high_custom_v1"
+  const val CHANNEL_ID_NORMAL = "prayer_notifications_normal_v1"
+  const val CHANNEL_ID_NORMAL_CUSTOM = "prayer_notifications_normal_custom_v1"
+  const val CHANNEL_ID_SILENT = "prayer_notifications_silent_v1"
+
+  // Legacy channel aliases for backwards compatibility
+  const val CHANNEL_ID = CHANNEL_ID_HIGH
+  const val CHANNEL_ID_CUSTOM = CHANNEL_ID_HIGH_CUSTOM
   private const val CHANNEL_NAME = "Prayer Times Reminders"
   private const val CHANNEL_DESC = "Exact battery-optimized notifications for daily prayers"
 
-  // Unified Notification ID ensures each new prayer notification replaces the previous one
+  // Category-specific Notification IDs so different notification types never overwrite each other
   const val PRAYER_NOTIFICATION_ID = 1000
+  const val FORBIDDEN_NOTIFICATION_ID = 1002
+  const val RAMADAN_NOTIFICATION_ID = 1003
   const val EID_MUBARAK_NOTIFICATION_ID = 1005
+  const val LOCAL_PRAYER_NOTIFICATION_ID = 1010
+  const val STALE_LOCAL_PRAYER_NOTIFICATION_ID = 1015
 
   /**
-   * Cancels any previously posted prayer or forbidden time notifications
-   * to ensure only the latest active notification remains in the notification shade.
+   * Cancels any previously posted notifications for the specified category ID (plus legacy IDs)
+   * and always dismisses any active Forbidden Prayer Time notification so it never lingers when
+   * a new notification arrives.
    */
-  fun clearPreviousNotifications(context: Context) {
+  fun clearPreviousNotifications(context: Context, categoryNotificationId: Int? = null) {
     try {
       AlertSoundManager.stopSound()
       val notificationManager = NotificationManagerCompat.from(context)
-      notificationManager.cancel(PRAYER_NOTIFICATION_ID)
-      notificationManager.cancel(EID_MUBARAK_NOTIFICATION_ID)
+      // Always dismiss any active Forbidden Prayer Time notification when a new notification arrives
+      notificationManager.cancel(FORBIDDEN_NOTIFICATION_ID)
+      if (categoryNotificationId != null) {
+        notificationManager.cancel(categoryNotificationId)
+        if (categoryNotificationId == FORBIDDEN_NOTIFICATION_ID) {
+          notificationManager.cancel(PRAYER_NOTIFICATION_ID)
+        }
+      } else {
+        notificationManager.cancel(PRAYER_NOTIFICATION_ID)
+        notificationManager.cancel(RAMADAN_NOTIFICATION_ID)
+        notificationManager.cancel(EID_MUBARAK_NOTIFICATION_ID)
+      }
       // Also clear any legacy individual prayer/forbidden notification IDs
-      val legacyIds = intArrayOf(100, 101, 102, 103, 104, 105, 106, 107, 108, 200, 201, 202, 203, 888, 999, 1005)
+      val legacyIds = intArrayOf(100, 101, 102, 103, 104, 105, 106, 107, 108, 200, 201, 202, 203, 888, 999)
       for (id in legacyIds) {
         notificationManager.cancel(id)
       }
     } catch (_: Exception) {}
   }
 
+  fun getSavedPriority(context: Context): String {
+    val prefs = context.getSharedPreferences("prayer_settings_prefs", Context.MODE_PRIVATE)
+    return prefs.getString("key_notification_priority", PRIORITY_HIGH) ?: PRIORITY_HIGH
+  }
+
+  fun setSavedPriority(context: Context, priority: String) {
+    val prefs = context.getSharedPreferences("prayer_settings_prefs", Context.MODE_PRIVATE)
+    prefs.edit().putString("key_notification_priority", priority).apply()
+    createNotificationChannel(context)
+    com.example.service.NotificationPriorityTileService.requestTileRefresh(context)
+  }
+
   fun createNotificationChannel(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-      // Standard Channel (with default system sound)
       val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
       val audioAttributes = AudioAttributes.Builder()
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .setUsage(AudioAttributes.USAGE_NOTIFICATION)
         .build()
 
-      val defaultChannel = NotificationChannel(
-        CHANNEL_ID,
-        CHANNEL_NAME,
+      // 1. High Priority (Standard Sound) - IMPORTANCE_HIGH (heads-up, stays on top of other app notifications)
+      val highChannel = NotificationChannel(
+        CHANNEL_ID_HIGH,
+        "$CHANNEL_NAME (High Priority)",
         NotificationManager.IMPORTANCE_HIGH
       ).apply {
-        description = CHANNEL_DESC
+        description = "High priority prayer alerts that stay above other app notifications with sound"
         enableVibration(true)
         vibrationPattern = longArrayOf(0, 400, 200, 400)
         setSound(soundUri, audioAttributes)
         setShowBadge(true)
       }
-      notificationManager.createNotificationChannel(defaultChannel)
+      notificationManager.createNotificationChannel(highChannel)
 
-      // Custom Alert Channel (silent system channel so MediaPlayer can play user's custom MP3)
-      val customChannel = NotificationChannel(
-        CHANNEL_ID_CUSTOM,
-        "$CHANNEL_NAME (Custom Sound)",
+      // 2. High Priority (Custom Sound) - IMPORTANCE_HIGH (silent system tone so MediaPlayer plays custom MP3)
+      val highCustomChannel = NotificationChannel(
+        CHANNEL_ID_HIGH_CUSTOM,
+        "$CHANNEL_NAME (High Priority - Custom Sound)",
         NotificationManager.IMPORTANCE_HIGH
       ).apply {
-        description = "Prayer alerts using your custom selected MP3 sound"
+        description = "High priority prayer alerts with custom MP3 sound that stay above other app notifications"
         enableVibration(true)
         vibrationPattern = longArrayOf(0, 400, 200, 400)
         setSound(null, null)
         setShowBadge(true)
       }
-      notificationManager.createNotificationChannel(customChannel)
+      notificationManager.createNotificationChannel(highCustomChannel)
+
+      // 3. Normal Priority (Standard Sound) - IMPORTANCE_DEFAULT (standard notification shade alert with sound)
+      val normalChannel = NotificationChannel(
+        CHANNEL_ID_NORMAL,
+        "$CHANNEL_NAME (Normal Priority)",
+        NotificationManager.IMPORTANCE_DEFAULT
+      ).apply {
+        description = "Standard prayer alerts with sound in the notification shade"
+        enableVibration(true)
+        vibrationPattern = longArrayOf(0, 400, 200, 400)
+        setSound(soundUri, audioAttributes)
+        setShowBadge(true)
+      }
+      notificationManager.createNotificationChannel(normalChannel)
+
+      // 4. Normal Priority (Custom Sound) - IMPORTANCE_DEFAULT (standard priority, custom MP3 via MediaPlayer)
+      val normalCustomChannel = NotificationChannel(
+        CHANNEL_ID_NORMAL_CUSTOM,
+        "$CHANNEL_NAME (Normal Priority - Custom Sound)",
+        NotificationManager.IMPORTANCE_DEFAULT
+      ).apply {
+        description = "Standard prayer alerts with custom MP3 sound in the notification shade"
+        enableVibration(true)
+        vibrationPattern = longArrayOf(0, 400, 200, 400)
+        setSound(null, null)
+        setShowBadge(true)
+      }
+      notificationManager.createNotificationChannel(normalCustomChannel)
+
+      // 5. Silent Priority - IMPORTANCE_LOW (normal notification shade entry, without sound or vibration)
+      val silentChannel = NotificationChannel(
+        CHANNEL_ID_SILENT,
+        "$CHANNEL_NAME (Silent)",
+        NotificationManager.IMPORTANCE_LOW
+      ).apply {
+        description = "Quiet prayer alerts in notification drawer without sound"
+        enableVibration(false)
+        vibrationPattern = null
+        setSound(null, null)
+        setShowBadge(true)
+      }
+      notificationManager.createNotificationChannel(silentChannel)
     }
   }
 
-  private fun getActiveChannelId(context: Context): String {
-    return if (AlertSoundManager.isCustomSoundEnabled(context)) {
-      CHANNEL_ID_CUSTOM
-    } else {
-      CHANNEL_ID
+  fun getActiveChannelId(context: Context): String {
+    val priority = getSavedPriority(context)
+    val isCustom = AlertSoundManager.isCustomSoundEnabled(context)
+    return when (priority) {
+      PRIORITY_SILENT -> CHANNEL_ID_SILENT
+      PRIORITY_NORMAL -> if (isCustom) CHANNEL_ID_NORMAL_CUSTOM else CHANNEL_ID_NORMAL
+      else -> if (isCustom) CHANNEL_ID_HIGH_CUSTOM else CHANNEL_ID_HIGH
     }
   }
 
   private fun playAlertSoundIfCustom(context: Context) {
+    val priority = getSavedPriority(context)
+    if (priority == PRIORITY_SILENT) return // Silent mode: strictly no audio!
     if (AlertSoundManager.isCustomSoundEnabled(context)) {
       AlertSoundManager.playAlertSound(context)
     }
@@ -129,10 +215,11 @@ object PrayerNotificationHelper {
     notificationId: Int = PRAYER_NOTIFICATION_ID,
     isRamadan: Boolean = false
   ) {
+    com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
     createNotificationChannel(context)
 
-    // Remove any previous prayer notification before showing the new one
-    clearPreviousNotifications(context)
+    // Replace only the previous regular prayer notification without wiping Eid/Local/Forbidden alerts
+    clearPreviousNotifications(context, PRAYER_NOTIFICATION_ID)
 
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
@@ -157,6 +244,26 @@ object PrayerNotificationHelper {
     val quranQuote = AppLanguageHelper.getPrayerQuote(prayerName, lang)
     val subtext = AppLanguageHelper.getNotificationSubtext(lang)
 
+    // If local mosque timing is set, include it in the notification text (especially when replacing custom Maghrib reminder)
+    val localMosqueTimeFormatted = com.example.util.LocalPrayerManager.getLocalTimeFormatted(context, prayerName)
+    val bodyText = if (prayerName.equals("Maghrib", ignoreCase = true) && !localMosqueTimeFormatted.isNullOrBlank()) {
+      val jamatLabel = when (lang) {
+        "bn" -> "মসজিদের জামাত"
+        "ar" -> "صلاة الجماعة"
+        else -> "Mosque Jamat"
+      }
+      "$quranQuote\n\n🕌 $jamatLabel: $localMosqueTimeFormatted\n$subtext"
+    } else {
+      "$quranQuote\n\n$subtext"
+    }
+
+    val priority = getSavedPriority(context)
+    val builderPriority = when (priority) {
+      PRIORITY_SILENT -> NotificationCompat.PRIORITY_LOW
+      PRIORITY_NORMAL -> NotificationCompat.PRIORITY_DEFAULT
+      else -> NotificationCompat.PRIORITY_MAX
+    }
+
     val builder = NotificationCompat.Builder(context, getActiveChannelId(context))
       .setSmallIcon(R.drawable.ic_notification)
       .setContentTitle(title)
@@ -164,17 +271,24 @@ object PrayerNotificationHelper {
       .setStyle(
         NotificationCompat.BigTextStyle()
           .setBigContentTitle(title)
-          .bigText("$quranQuote\n\n$subtext")
+          .bigText(bodyText)
       )
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
+
+      .setPriority(builderPriority)
       .setCategory(NotificationCompat.CATEGORY_ALARM)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)
       .setDeleteIntent(deletePendingIntent)
-      .setVibrate(longArrayOf(0, 400, 200, 400))
 
-    if (AlertSoundManager.isCustomSoundEnabled(context)) {
+    if (priority == PRIORITY_SILENT) {
+      builder.setVibrate(null)
+      builder.setSound(null)
+    } else {
+      builder.setVibrate(longArrayOf(0, 400, 200, 400))
+    }
+
+    if (AlertSoundManager.isCustomSoundEnabled(context) && priority != PRIORITY_SILENT) {
       val stopAudioPendingIntent = getStopAudioPendingIntent(context, targetNotificationId + 2000)
       val stopLabel = when (lang) {
         "bn" -> "সাউন্ড বন্ধ করুন"
@@ -200,10 +314,11 @@ object PrayerNotificationHelper {
     timeFormatted: String,
     notificationId: Int = PRAYER_NOTIFICATION_ID
   ) {
+    com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
     createNotificationChannel(context)
 
-    // Remove any previous prayer/alert notification before showing the new one
-    clearPreviousNotifications(context)
+    // Replace only previous Ramadan notification without wiping prayer or Eid alerts
+    clearPreviousNotifications(context, RAMADAN_NOTIFICATION_ID)
 
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
@@ -213,7 +328,7 @@ object PrayerNotificationHelper {
       putExtra("EVENT_TYPE", eventType)
     }
 
-    val targetNotificationId = PRAYER_NOTIFICATION_ID
+    val targetNotificationId = RAMADAN_NOTIFICATION_ID
     val pendingIntent = PendingIntent.getActivity(
       context,
       targetNotificationId,
@@ -226,6 +341,13 @@ object PrayerNotificationHelper {
     val title = AppLanguageHelper.getRamadanNotificationTitle(eventType, lang)
     val body = AppLanguageHelper.getRamadanNotificationBody(eventType, timeFormatted, lang)
 
+    val priority = getSavedPriority(context)
+    val builderPriority = when (priority) {
+      PRIORITY_SILENT -> NotificationCompat.PRIORITY_LOW
+      PRIORITY_NORMAL -> NotificationCompat.PRIORITY_DEFAULT
+      else -> NotificationCompat.PRIORITY_MAX
+    }
+
     val builder = NotificationCompat.Builder(context, getActiveChannelId(context))
       .setSmallIcon(R.drawable.ic_notification)
       .setContentTitle(title)
@@ -235,15 +357,21 @@ object PrayerNotificationHelper {
           .setBigContentTitle(title)
           .bigText(body)
       )
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setPriority(builderPriority)
       .setCategory(NotificationCompat.CATEGORY_ALARM)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)
       .setDeleteIntent(deletePendingIntent)
-      .setVibrate(longArrayOf(0, 350, 150, 350))
 
-    if (AlertSoundManager.isCustomSoundEnabled(context)) {
+    if (priority == PRIORITY_SILENT) {
+      builder.setVibrate(null)
+      builder.setSound(null)
+    } else {
+      builder.setVibrate(longArrayOf(0, 350, 150, 350))
+    }
+
+    if (AlertSoundManager.isCustomSoundEnabled(context) && priority != PRIORITY_SILENT) {
       val stopAudioPendingIntent = getStopAudioPendingIntent(context, targetNotificationId + 2000)
       val stopLabel = when (lang) {
         "bn" -> "সাউন্ড বন্ধ করুন"
@@ -269,10 +397,11 @@ object PrayerNotificationHelper {
     intervalFormatted: String,
     notificationId: Int = PRAYER_NOTIFICATION_ID
   ) {
+    com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
     createNotificationChannel(context)
 
-    // Remove any previous prayer/forbidden notification before showing the new one
-    clearPreviousNotifications(context)
+    // Replace only previous forbidden notification without wiping active prayer or Eid alerts
+    clearPreviousNotifications(context, FORBIDDEN_NOTIFICATION_ID)
 
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
@@ -282,7 +411,7 @@ object PrayerNotificationHelper {
       putExtra("FORBIDDEN_NAME", forbiddenName)
     }
 
-    val targetNotificationId = PRAYER_NOTIFICATION_ID
+    val targetNotificationId = FORBIDDEN_NOTIFICATION_ID
     val pendingIntent = PendingIntent.getActivity(
       context,
       targetNotificationId,
@@ -295,6 +424,13 @@ object PrayerNotificationHelper {
     val title = AppLanguageHelper.getForbiddenNotificationTitle(forbiddenName, lang)
     val body = AppLanguageHelper.getForbiddenNotificationBody(forbiddenName, intervalFormatted, lang)
 
+    val priority = getSavedPriority(context)
+    val builderPriority = when (priority) {
+      PRIORITY_SILENT -> NotificationCompat.PRIORITY_LOW
+      PRIORITY_NORMAL -> NotificationCompat.PRIORITY_DEFAULT
+      else -> NotificationCompat.PRIORITY_MAX
+    }
+
     val builder = NotificationCompat.Builder(context, getActiveChannelId(context))
       .setSmallIcon(R.drawable.ic_notification)
       .setContentTitle(title)
@@ -304,15 +440,21 @@ object PrayerNotificationHelper {
           .setBigContentTitle(title)
           .bigText(body)
       )
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setPriority(builderPriority)
       .setCategory(NotificationCompat.CATEGORY_REMINDER)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)
       .setDeleteIntent(deletePendingIntent)
-      .setVibrate(longArrayOf(0, 300, 150, 300))
 
-    if (AlertSoundManager.isCustomSoundEnabled(context)) {
+    if (priority == PRIORITY_SILENT) {
+      builder.setVibrate(null)
+      builder.setSound(null)
+    } else {
+      builder.setVibrate(longArrayOf(0, 300, 150, 300))
+    }
+
+    if (AlertSoundManager.isCustomSoundEnabled(context) && priority != PRIORITY_SILENT) {
       val stopAudioPendingIntent = getStopAudioPendingIntent(context, targetNotificationId + 2000)
       val stopLabel = when (lang) {
         "bn" -> "সাউন্ড বন্ধ করুন"
@@ -336,8 +478,9 @@ object PrayerNotificationHelper {
     context: Context,
     notificationId: Int = EID_MUBARAK_NOTIFICATION_ID
   ) {
+    com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
     createNotificationChannel(context)
-    clearPreviousNotifications(context)
+    clearPreviousNotifications(context, EID_MUBARAK_NOTIFICATION_ID)
 
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
@@ -358,6 +501,13 @@ object PrayerNotificationHelper {
     val title = AppLanguageHelper.getEidMubarakNotificationTitle(lang)
     val body = AppLanguageHelper.getEidMubarakNotificationBody(lang)
 
+    val priority = getSavedPriority(context)
+    val builderPriority = when (priority) {
+      PRIORITY_SILENT -> NotificationCompat.PRIORITY_LOW
+      PRIORITY_NORMAL -> NotificationCompat.PRIORITY_DEFAULT
+      else -> NotificationCompat.PRIORITY_MAX
+    }
+
     val builder = NotificationCompat.Builder(context, getActiveChannelId(context))
       .setSmallIcon(R.drawable.ic_notification)
       .setContentTitle(title)
@@ -367,15 +517,21 @@ object PrayerNotificationHelper {
           .setBigContentTitle(title)
           .bigText(body)
       )
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setPriority(builderPriority)
       .setCategory(NotificationCompat.CATEGORY_EVENT)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)
       .setDeleteIntent(deletePendingIntent)
-      .setVibrate(longArrayOf(0, 400, 200, 400, 200, 400))
 
-    if (AlertSoundManager.isCustomSoundEnabled(context)) {
+    if (priority == PRIORITY_SILENT) {
+      builder.setVibrate(null)
+      builder.setSound(null)
+    } else {
+      builder.setVibrate(longArrayOf(0, 400, 200, 400, 200, 400))
+    }
+
+    if (AlertSoundManager.isCustomSoundEnabled(context) && priority != PRIORITY_SILENT) {
       val stopAudioPendingIntent = getStopAudioPendingIntent(context, notificationId + 2000)
       val stopLabel = when (lang) {
         "bn" -> "সাউন্ড বন্ধ করুন"
@@ -394,4 +550,146 @@ object PrayerNotificationHelper {
       // Permission not granted yet
     }
   }
+
+  fun showLocalPrayerNotification(
+    context: Context,
+    prayerName: String,
+    mosqueTime: String,
+    minutesBefore: Int,
+    notificationId: Int = LOCAL_PRAYER_NOTIFICATION_ID
+  ) {
+    com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
+    createNotificationChannel(context)
+    clearPreviousNotifications(context, LOCAL_PRAYER_NOTIFICATION_ID)
+
+    val lang = AppLanguageHelper.getSavedLanguage(context)
+
+    val contentIntent = Intent(context, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      putExtra("SOURCE", "LOCAL_PRAYER_NOTIFICATION")
+      putExtra("PRAYER_NAME", prayerName)
+      putExtra("MOSQUE_TIME", mosqueTime)
+      putExtra("OPEN_LOCAL_PRAYERS", true)
+    }
+
+    val targetNotificationId = LOCAL_PRAYER_NOTIFICATION_ID
+    val pendingIntent = PendingIntent.getActivity(
+      context,
+      targetNotificationId,
+      contentIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val deletePendingIntent = getDeletePendingIntent(context, targetNotificationId + 1000)
+
+    val title = AppLanguageHelper.getLocalPrayerNotificationTitle(prayerName, minutesBefore, lang)
+    val body = AppLanguageHelper.getLocalPrayerNotificationBody(prayerName, mosqueTime, minutesBefore, lang)
+
+    val priority = getSavedPriority(context)
+    val builderPriority = when (priority) {
+      PRIORITY_SILENT -> NotificationCompat.PRIORITY_LOW
+      PRIORITY_NORMAL -> NotificationCompat.PRIORITY_DEFAULT
+      else -> NotificationCompat.PRIORITY_MAX
+    }
+
+    val builder = NotificationCompat.Builder(context, getActiveChannelId(context))
+      .setSmallIcon(R.drawable.ic_notification)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setStyle(
+        NotificationCompat.BigTextStyle()
+          .setBigContentTitle(title)
+          .bigText(body)
+      )
+      .setPriority(builderPriority)
+      .setCategory(NotificationCompat.CATEGORY_ALARM)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setAutoCancel(true)
+      .setContentIntent(pendingIntent)
+      .setDeleteIntent(deletePendingIntent)
+
+    if (priority == PRIORITY_SILENT) {
+      builder.setVibrate(null)
+      builder.setSound(null)
+    } else {
+      builder.setVibrate(longArrayOf(0, 400, 200, 400))
+    }
+
+    if (AlertSoundManager.isCustomSoundEnabled(context) && priority != PRIORITY_SILENT) {
+      val stopAudioPendingIntent = getStopAudioPendingIntent(context, targetNotificationId + 2000)
+      val stopLabel = when (lang) {
+        "bn" -> "সাউন্ড বন্ধ করুন"
+        "ar" -> "إيقاف الصوت"
+        else -> "Stop Audio"
+      }
+      builder.addAction(R.drawable.ic_notification, stopLabel, stopAudioPendingIntent)
+    }
+
+    val notification = builder.build()
+
+    try {
+      NotificationManagerCompat.from(context).notify(targetNotificationId, notification)
+      playAlertSoundIfCustom(context)
+    } catch (_: SecurityException) {
+      // Permission not granted yet
+    }
+  }
+
+  fun showStaleLocalPrayerNotification(context: Context) {
+    createNotificationChannel(context)
+    clearPreviousNotifications(context, STALE_LOCAL_PRAYER_NOTIFICATION_ID)
+    val lang = AppLanguageHelper.getSavedLanguage(context)
+
+    val contentIntent = Intent(context, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      putExtra("OPEN_LOCAL_PRAYERS", true)
+      putExtra("SOURCE", "STALE_LOCAL_PRAYER_NOTIFICATION")
+    }
+
+    val pendingIntent = PendingIntent.getActivity(
+      context,
+      STALE_LOCAL_PRAYER_NOTIFICATION_ID,
+      contentIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val title = AppLanguageHelper.getString("stale_local_prayer_title", lang)
+    val body = AppLanguageHelper.getString("stale_local_prayer_body", lang)
+
+    val priority = getSavedPriority(context)
+    val builderPriority = when (priority) {
+      PRIORITY_SILENT -> NotificationCompat.PRIORITY_LOW
+      PRIORITY_NORMAL -> NotificationCompat.PRIORITY_DEFAULT
+      else -> NotificationCompat.PRIORITY_MAX
+    }
+
+    val builder = NotificationCompat.Builder(context, getActiveChannelId(context))
+      .setSmallIcon(R.drawable.ic_notification)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setStyle(
+        NotificationCompat.BigTextStyle()
+          .setBigContentTitle(title)
+          .bigText(body)
+      )
+      .setPriority(builderPriority)
+      .setCategory(NotificationCompat.CATEGORY_REMINDER)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setAutoCancel(true)
+      .setContentIntent(pendingIntent)
+
+    if (priority == PRIORITY_SILENT) {
+      builder.setVibrate(null)
+      builder.setSound(null)
+    }
+
+    val notification = builder.build()
+
+    try {
+      NotificationManagerCompat.from(context).notify(STALE_LOCAL_PRAYER_NOTIFICATION_ID, notification)
+    } catch (_: SecurityException) {
+      // Permission not granted yet
+    }
+  }
 }
+

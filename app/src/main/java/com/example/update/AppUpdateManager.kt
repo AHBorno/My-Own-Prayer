@@ -18,7 +18,9 @@ import com.example.BuildConfig
 import com.example.MainActivity
 import com.example.R
 import com.example.util.AppLanguageHelper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -55,21 +57,171 @@ object AppUpdateManager {
     com.example.data.remote.PrayerApiService.sharedOkHttpClient
   }
 
+  fun getStoredGitHubToken(context: Context): String {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return prefs.getString("key_github_token", "") ?: ""
+  }
+
+  fun setStoredGitHubToken(context: Context, token: String) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit().putString("key_github_token", token.trim()).apply()
+  }
+
+  /**
+   * Helper to check if a version string indicates a Beta / Pre-release version
+   * (e.g., "1.5 Beta", "1.7 Beta", "v1.1-beta", "1.0-rc1", "alpha").
+   */
+  fun isBetaVersion(version: String?): Boolean {
+    if (version.isNullOrBlank()) return false
+    val v = version.lowercase().trim()
+    return v.contains("beta") || v.contains("alpha") || v.contains("rc") || v.contains("preview") || v.contains("dev")
+  }
+
+  /**
+   * Extracts integer version components from a version string (e.g. "1.5 Beta" -> [1, 5]).
+   */
+  fun extractVersionNumbers(versionStr: String): List<Int> {
+    return Regex("""\d+""")
+      .findAll(versionStr)
+      .mapNotNull { it.value.toIntOrNull() }
+      .toList()
+  }
+
+  private fun isNumericPartsGreater(remoteParts: List<Int>, localParts: List<Int>): Boolean {
+    val maxLen = maxOf(remoteParts.size, localParts.size)
+    for (i in 0 until maxLen) {
+      val r = remoteParts.getOrElse(i) { 0 }
+      val l = localParts.getOrElse(i) { 0 }
+      if (r > l) return true
+      if (r < l) return false
+    }
+    return false
+  }
+
+  /**
+   * Extracts a clean version string from GitHub release JSON (tag_name or name).
+   */
+  fun getCleanVersion(json: JSONObject): String {
+    val rawTag = json.optString("tag_name", "").trim()
+    val cleanTag = rawTag.removePrefix("v").removePrefix("V").trim()
+    val name = json.optString("name", "").trim().removePrefix("v").removePrefix("V").trim()
+    return if (cleanTag.isNotEmpty()) cleanTag else name
+  }
+
+  /**
+   * Finds the APK asset in a GitHub release.
+   */
+  fun findApkAsset(json: JSONObject): Pair<String?, String?> {
+    val assets = json.optJSONArray("assets") ?: return Pair(null, null)
+    for (i in 0 until assets.length()) {
+      val asset = assets.getJSONObject(i)
+      val name = asset.optString("name", "")
+      if (name.endsWith(".apk", ignoreCase = true)) {
+        val url = asset.optString("browser_download_url", null)
+        return Pair(url, name)
+      }
+    }
+    return Pair(null, null)
+  }
+
+  /**
+   * Compares remote release version with local installed version.
+   * Special Rule:
+   * When current installed version is a Beta version (e.g., "1.5 Beta", "1.7 Beta")
+   * and the remote release is the official Stable release without "beta" (e.g., "1.0", "1.0.0", "v1.0"):
+   * It is ALWAYS treated as the latest update, even though the number 1.0 is smaller than
+   * previous beta version numbers (e.g. 1.5 or 1.7).
+   */
+  fun isVersionNewer(remote: String, local: String): Boolean {
+    if (remote.isBlank() || local.isBlank()) return false
+    val cleanRemote = remote.trim().removePrefix("v").removePrefix("V").trim()
+    val cleanLocal = local.trim().removePrefix("v").removePrefix("V").trim()
+    if (cleanRemote.equals(cleanLocal, ignoreCase = true)) return false
+
+    val localIsBeta = isBetaVersion(cleanLocal)
+    val remoteIsBeta = isBetaVersion(cleanRemote)
+
+    // User's Core Rule:
+    // If local is currently in Beta (e.g., "1.5 Beta", "1.7 Beta") and remote is the official
+    // Stable release without "beta" (e.g., "1.0", "1.0.0"):
+    // It MUST be checked as the latest update regardless of version number.
+    if (localIsBeta && !remoteIsBeta) {
+      return true
+    }
+
+    // Conversely, if the installed app is already on a Stable release (e.g. "1.0"),
+    // older or parallel beta pre-releases must never be prompted as updates.
+    if (!localIsBeta && remoteIsBeta) {
+      return false
+    }
+
+    try {
+      val remoteNumbers = extractVersionNumbers(cleanRemote)
+      val localNumbers = extractVersionNumbers(cleanLocal)
+
+      return isNumericPartsGreater(remoteNumbers, localNumbers)
+    } catch (_: Exception) {
+      return !cleanRemote.equals(cleanLocal, ignoreCase = true)
+    }
+  }
+
+  /**
+   * Finds the best release candidate among fetched GitHub releases.
+   */
+  fun findBestUpdateRelease(releases: List<JSONObject>, currentVersion: String): JSONObject? {
+    val localIsBeta = isBetaVersion(currentVersion)
+
+    var bestStableWithApk: JSONObject? = null
+    var bestStableNoApk: JSONObject? = null
+    var bestBetaWithApk: JSONObject? = null
+    var bestBetaNoApk: JSONObject? = null
+
+    for (rel in releases) {
+      val version = getCleanVersion(rel)
+      if (!isVersionNewer(version, currentVersion)) continue
+
+      val (apkUrl, _) = findApkAsset(rel)
+      val hasApk = apkUrl != null
+      val relIsBeta = isBetaVersion(version)
+
+      if (!relIsBeta) {
+        // Stable release candidate without "beta"
+        if (hasApk && bestStableWithApk == null) bestStableWithApk = rel
+        if (!hasApk && bestStableNoApk == null) bestStableNoApk = rel
+      } else {
+        // Beta release candidate
+        if (hasApk && bestBetaWithApk == null) bestBetaWithApk = rel
+        if (!hasApk && bestBetaNoApk == null) bestBetaNoApk = rel
+      }
+    }
+
+    return if (localIsBeta) {
+      // Prioritize official Stable release over beta updates
+      bestStableWithApk ?: bestStableNoApk ?: bestBetaWithApk ?: bestBetaNoApk
+    } else {
+      bestStableWithApk ?: bestStableNoApk
+    }
+  }
+
   /**
    * Checks GitHub releases for a newer version compared to current BuildConfig.VERSION_NAME.
-   * Checks /releases/latest first, and falls back to /releases to support Pre-releases (like 1.1-beta).
+   * Inspects both /releases/latest and /releases to reliably support both Stable and Pre-releases.
    */
   suspend fun checkForUpdates(context: Context): AppUpdateInfo = withContext(Dispatchers.IO) {
     val currentVersion = BuildConfig.VERSION_NAME
     try {
-      var releaseJson: JSONObject? = null
+      val releasesList = mutableListOf<JSONObject>()
       var httpCode = 0
 
-      val allReleasesRequest = Request.Builder()
+      val token = getStoredGitHubToken(context)
+      val authHeader = if (token.isNotBlank()) "token $token" else null
+
+      val allReleasesBuilder = Request.Builder()
         .url(ALL_RELEASES_URL)
         .header("Accept", "application/vnd.github.v3+json")
         .header("User-Agent", "My-Own-Prayer-App")
-        .build()
+      if (authHeader != null) allReleasesBuilder.header("Authorization", authHeader)
+      val allReleasesRequest = allReleasesBuilder.build()
 
       try {
         httpClient.newCall(allReleasesRequest).execute().use { allReleasesResp ->
@@ -78,8 +230,8 @@ object AppUpdateManager {
             val body = allReleasesResp.body?.string().orEmpty()
             if (body.startsWith("[")) {
               val jsonArray = org.json.JSONArray(body)
-              if (jsonArray.length() > 0) {
-                releaseJson = jsonArray.getJSONObject(0)
+              for (i in 0 until jsonArray.length()) {
+                releasesList.add(jsonArray.getJSONObject(i))
               }
             }
           }
@@ -88,19 +240,24 @@ object AppUpdateManager {
         Log.w(TAG, "Failed fetching all releases: ${e.message}")
       }
 
-      if (releaseJson == null && httpCode != 404) {
-        val latestRequest = Request.Builder()
+      // Also query /releases/latest for the official latest stable release
+      if (httpCode != 404) {
+        val latestBuilder = Request.Builder()
           .url(LATEST_RELEASE_URL)
           .header("Accept", "application/vnd.github.v3+json")
           .header("User-Agent", "My-Own-Prayer-App")
-          .build()
+        if (authHeader != null) latestBuilder.header("Authorization", authHeader)
+        val latestRequest = latestBuilder.build()
         try {
           httpClient.newCall(latestRequest).execute().use { latestResp ->
-            httpCode = latestResp.code
             if (latestResp.isSuccessful) {
               val body = latestResp.body?.string().orEmpty()
               if (body.startsWith("{")) {
-                releaseJson = JSONObject(body)
+                val latestJson = JSONObject(body)
+                val latestId = latestJson.optLong("id", -1L)
+                if (latestId != -1L && releasesList.none { it.optLong("id", -2L) == latestId }) {
+                  releasesList.add(0, latestJson)
+                }
               }
             }
           }
@@ -109,8 +266,7 @@ object AppUpdateManager {
         }
       }
 
-      val finalJson = releaseJson
-      if (finalJson == null) {
+      if (releasesList.isEmpty()) {
         val msg = when (httpCode) {
           404 -> "Repository is private or URL incorrect (HTTP 404)."
           403 -> "GitHub API rate limit exceeded (HTTP 403). Try again in a few minutes."
@@ -130,32 +286,21 @@ object AppUpdateManager {
         )
       }
 
-      val rawTagName = finalJson.optString("tag_name", "")
-      val cleanTagName = rawTagName.trim().removePrefix("v").removePrefix("V")
+      // Find the best update release among candidates
+      val updateCandidate = findBestUpdateRelease(releasesList, currentVersion)
+      val finalJson = updateCandidate ?: releasesList[0]
+
+      val versionStr = getCleanVersion(finalJson)
+      val rawTagName = finalJson.optString("tag_name", "").trim()
       val releaseBody = finalJson.optString("body", "A new version of the app is available.")
       val htmlUrl = finalJson.optString("html_url", "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases")
 
-      // Search assets for .apk file
-      var apkUrl: String? = null
-      var apkName: String? = null
-      val assets = finalJson.optJSONArray("assets")
-      if (assets != null) {
-        for (i in 0 until assets.length()) {
-          val asset = assets.getJSONObject(i)
-          val name = asset.optString("name", "")
-          if (name.endsWith(".apk", ignoreCase = true)) {
-            apkUrl = asset.optString("browser_download_url", null)
-            apkName = name
-            break
-          }
-        }
-      }
-
-      val isNewer = isVersionNewer(cleanTagName, currentVersion)
+      val (apkUrl, apkName) = findApkAsset(finalJson)
+      val hasUpdate = updateCandidate != null
 
       AppUpdateInfo(
-        hasUpdate = isNewer,
-        latestVersionName = if (cleanTagName.isNotEmpty()) cleanTagName else rawTagName,
+        hasUpdate = hasUpdate,
+        latestVersionName = if (versionStr.isNotEmpty()) versionStr else rawTagName,
         currentVersionName = currentVersion,
         releaseNotes = releaseBody,
         apkDownloadUrl = apkUrl,
@@ -175,34 +320,6 @@ object AppUpdateManager {
         apkFileName = null,
         errorMessage = "Error: ${e.localizedMessage ?: e.message}"
       )
-    }
-  }
-
-  fun isVersionNewer(remote: String, local: String): Boolean {
-    if (remote.isBlank()) return false
-    val cleanRemote = remote.trim().removePrefix("v").removePrefix("V")
-    val cleanLocal = local.trim().removePrefix("v").removePrefix("V")
-    if (cleanRemote.equals(cleanLocal, ignoreCase = true)) return false
-
-    try {
-      val remoteParts = cleanRemote.split(".", "-", " ")
-        .mapNotNull { it.takeWhile { ch -> ch.isDigit() }.toIntOrNull() }
-      val localParts = cleanLocal.split(".", "-", " ")
-        .mapNotNull { it.takeWhile { ch -> ch.isDigit() }.toIntOrNull() }
-
-      val maxLen = maxOf(remoteParts.size, localParts.size)
-      for (i in 0 until maxLen) {
-        val r = remoteParts.getOrElse(i) { 0 }
-        val l = localParts.getOrElse(i) { 0 }
-        if (r > l) return true
-        if (r < l) return false
-      }
-      if (cleanLocal.contains("beta", ignoreCase = true) && !cleanRemote.contains("beta", ignoreCase = true)) {
-        return true
-      }
-      return false
-    } catch (_: Exception) {
-      return !cleanRemote.equals(cleanLocal, ignoreCase = true)
     }
   }
 
@@ -246,6 +363,7 @@ object AppUpdateManager {
 
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     try {
+      nm.cancel(com.example.alarm.PrayerNotificationHelper.FORBIDDEN_NOTIFICATION_ID)
       nm.notify(UPDATE_NOTIFICATION_ID, notification)
     } catch (e: Exception) {
       Log.w(TAG, "Failed to post notification: ${e.message}")
@@ -261,16 +379,55 @@ object AppUpdateManager {
     cleanUpOldApkFiles(context)
 
     val actualFileName = fileName?.takeIf { it.isNotBlank() } ?: "My.Own.Prayer.apk"
-    val uri = Uri.parse(downloadUrl)
-
     val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
     val targetFile = File(downloadDir, actualFileName)
 
-    // Remove existing file with the same name if present
     if (targetFile.exists()) {
       targetFile.delete()
     }
 
+    val token = getStoredGitHubToken(context)
+    if (token.isNotBlank()) {
+      Toast.makeText(context, "Downloading update from private repo...", Toast.LENGTH_SHORT).show()
+      kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val req = Request.Builder()
+            .url(downloadUrl)
+            .header("Authorization", "token $token")
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", "My-Own-Prayer-App")
+            .build()
+
+          httpClient.newCall(req).execute().use { resp ->
+            if (resp.isSuccessful) {
+              resp.body?.byteStream()?.use { input ->
+                targetFile.outputStream().use { output ->
+                  input.copyTo(output)
+                }
+              }
+              withContext(Dispatchers.Main) {
+                if (targetFile.exists() && targetFile.length() > 0) {
+                  installApk(context, targetFile)
+                } else {
+                  Toast.makeText(context, "Downloaded file is empty", Toast.LENGTH_LONG).show()
+                }
+              }
+            } else {
+              withContext(Dispatchers.Main) {
+                Toast.makeText(context, "Download failed: HTTP ${resp.code}", Toast.LENGTH_LONG).show()
+              }
+            }
+          }
+        } catch (e: Exception) {
+          withContext(Dispatchers.Main) {
+            Toast.makeText(context, "Download error: ${e.message}", Toast.LENGTH_LONG).show()
+          }
+        }
+      }
+      return -999L
+    }
+
+    val uri = Uri.parse(downloadUrl)
     val request = DownloadManager.Request(uri).apply {
       setTitle("My Own Prayer Update")
       setDescription("Downloading $actualFileName...")

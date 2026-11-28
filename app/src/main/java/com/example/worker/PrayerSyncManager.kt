@@ -127,6 +127,31 @@ object PrayerSyncManager {
   }
 
   /**
+   * Enqueues a connected one-time fallback check in WorkManager so alarm receivers never block
+   * BroadcastReceiver threads with slow network calls (preventing 10s ANR process kills).
+   */
+  fun enqueueDailyFallbackSync(context: Context) {
+    try {
+      val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+
+      val workRequest = OneTimeWorkRequestBuilder<IdlePrayerSyncWorker>()
+        .setConstraints(constraints)
+        .build()
+
+      WorkManager.getInstance(context).enqueueUniqueWork(
+        "${IdlePrayerSyncWorker.WORK_NAME_ONE_TIME}_daily_fallback",
+        ExistingWorkPolicy.KEEP,
+        workRequest
+      )
+      Log.d(TAG, "Enqueued non-blocking WorkManager fallback daily sync")
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to enqueue daily fallback sync: ${e.message}")
+    }
+  }
+
+  /**
    * Performs the daily check: updates prayer timings and checks for app updates.
    * Runs during any idle time of the day; if idle time is not found, runs once per day
    * during prayer notification delivery.
@@ -157,15 +182,26 @@ object PrayerSyncManager {
       Log.w(TAG, "App update check failed during $triggerSource: ${e.message}")
     }
 
-    // 3. Check and send daily feature discovery tip (strictly during waking hours, never during sleep time)
-    try {
-      if (com.example.util.FeatureNotificationHelper.isSafeHourForNotification()) {
+    // 3. Feature tips discovery notifications are delivered at dedicated non-conflicting times via AlarmManager.
+    // Strictly avoid sending during prayer notification delivery or anywhere near prayer times.
+    if (!triggerSource.contains("Notification", ignoreCase = true) &&
+        com.example.util.FeatureNotificationHelper.isSafeHourForNotification() &&
+        !com.example.util.FeatureNotificationHelper.isNearPrayerTime(context, bufferMinutes = 45)
+    ) {
+      try {
         com.example.util.FeatureNotificationHelper.checkAndSendDailyFeatureNotification(context)
-      } else {
-        Log.d(TAG, "Skipping feature tip delivery during sleep/night hours ($triggerSource). Scheduled daytime alarm will handle it.")
+      } catch (e: Exception) {
+        Log.w(TAG, "Feature notification check failed during $triggerSource: ${e.message}")
       }
+    } else {
+      Log.d(TAG, "Skipping feature tip delivery during $triggerSource to keep prayer notifications isolated.")
+    }
+
+    // 4. Stale local mosque prayer timings check (> 30 days unchanged)
+    try {
+      com.example.util.LocalPrayerManager.checkAndNotifyStaleTimings(context)
     } catch (e: Exception) {
-      Log.w(TAG, "Feature notification check failed during $triggerSource: ${e.message}")
+      Log.w(TAG, "Stale local prayer timings check failed during $triggerSource: ${e.message}")
     }
 
     true
@@ -227,6 +263,22 @@ object PrayerSyncManager {
           apiService.getTimingsByCity(city = city.name, country = city.country, method = aladhanMethod)
         }
         val timings = response.data?.timings
+        val hijriData = response.data?.date?.hijri
+        if (hijriData != null) {
+          val day = hijriData.day?.trim()?.toIntOrNull()
+          val month = hijriData.month?.number
+          val year = hijriData.year?.trim()?.toIntOrNull()
+          if (day != null && month != null && year != null) {
+            com.example.util.HijriDateHelper.processAndStoreLiveHijriDate(
+              context = context,
+              city = city.name,
+              country = city.country,
+              liveHijriDay = day,
+              liveHijriMonth = month,
+              liveHijriYear = year
+            )
+          }
+        }
         if (timings != null && timings.fajr != null) {
           entity = PrayerEntity(
             date = todayDateStr,

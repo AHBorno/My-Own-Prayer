@@ -38,7 +38,23 @@ data class AladhanTimings(
 @JsonClass(generateAdapter = true)
 data class AladhanDate(
   val readable: String?,
-  val timestamp: String?
+  val timestamp: String?,
+  val hijri: AladhanHijri? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class AladhanHijri(
+  val date: String? = null,
+  val day: String? = null,
+  val month: AladhanHijriMonth? = null,
+  val year: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class AladhanHijriMonth(
+  val number: Int? = null,
+  val en: String? = null,
+  val ar: String? = null
 )
 
 interface PrayerApiService {

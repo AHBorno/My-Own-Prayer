@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -63,15 +64,203 @@ object HijriDateHelper {
 
   private val webCache = mutableMapOf<String, HijriMonthData>()
 
-  fun getAdjustment(context: Context): Int {
+  private const val PREF_KEY_AUTO_ADJUSTMENT = "hijri_auto_adjustment_enabled"
+  private const val PREF_KEY_ACTIVE_ADJUSTMENT = "hijri_adjustment_days"
+  private const val PREF_KEY_MANUAL_ADJUSTMENT = "hijri_manual_adjustment_days"
+  private const val PREF_KEY_AUTO_DAYS = "hijri_auto_adjustment_days"
+  private const val PREF_KEY_AUTO_SOURCE = "hijri_auto_adjustment_source"
+  private const val PREF_KEY_AUTO_CITY = "hijri_auto_adjustment_city"
+  private const val PREF_KEY_AUTO_TIMESTAMP = "hijri_auto_adjustment_updated_at"
+
+  /**
+   * Returns whether moon sighting adjustment updates automatically based on local moon sighting.
+   * Defaults to true so the user receives accurate local Islamic dates without manual setup.
+   */
+  fun isAutoAdjustmentEnabled(context: Context): Boolean {
     val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-    return prefs.getInt("hijri_adjustment_days", 0)
+    return prefs.getBoolean(PREF_KEY_AUTO_ADJUSTMENT, true)
   }
 
-  fun setAdjustment(context: Context, adjustment: Int) {
+  fun setAutoAdjustmentEnabled(context: Context, enabled: Boolean) {
     val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-    prefs.edit().putInt("hijri_adjustment_days", adjustment).apply()
+    prefs.edit().putBoolean(PREF_KEY_AUTO_ADJUSTMENT, enabled).apply()
+    if (enabled) {
+      val autoAdj = prefs.getInt(PREF_KEY_AUTO_DAYS, 2)
+      prefs.edit().putInt(PREF_KEY_ACTIVE_ADJUSTMENT, autoAdj).apply()
+    }
     webCache.clear()
+  }
+
+  /**
+   * Retrieves the effective Hijri adjustment in days (-2..+2).
+   * If auto-adjustment is enabled, returns the live auto-calculated adjustment.
+   */
+  fun getAdjustment(context: Context): Int {
+    val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    val isAuto = prefs.getBoolean(PREF_KEY_AUTO_ADJUSTMENT, true)
+    return if (isAuto) {
+      prefs.getInt(PREF_KEY_AUTO_DAYS, 2)
+    } else {
+      prefs.getInt(PREF_KEY_ACTIVE_ADJUSTMENT, 2)
+    }
+  }
+
+  fun getAutoAdjustment(context: Context): Int {
+    val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    return prefs.getInt(PREF_KEY_AUTO_DAYS, 2)
+  }
+
+  fun getManualAdjustment(context: Context): Int {
+    val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    return prefs.getInt(PREF_KEY_MANUAL_ADJUSTMENT, 0)
+  }
+
+  /**
+   * Manually sets the adjustment. Disables auto-mode to respect the user's explicit manual override.
+   */
+  fun setAdjustment(context: Context, adjustment: Int) {
+    setManualAdjustment(context, adjustment)
+  }
+
+  fun setManualAdjustment(context: Context, adjustment: Int) {
+    val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    prefs.edit()
+      .putBoolean(PREF_KEY_AUTO_ADJUSTMENT, false)
+      .putInt(PREF_KEY_ACTIVE_ADJUSTMENT, adjustment)
+      .putInt(PREF_KEY_MANUAL_ADJUSTMENT, adjustment)
+      .apply()
+    webCache.clear()
+  }
+
+  fun getAutoAdjustmentSource(context: Context): String {
+    val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    return prefs.getString(PREF_KEY_AUTO_SOURCE, "Live Moon Sighting") ?: "Live Moon Sighting"
+  }
+
+  /**
+   * Calculates the exact day adjustment (-2..+2) required so that getHijriDate(date, adj)
+   * matches the authoritative live crescent sighting date.
+   */
+  fun calculateAdjustmentForLiveDate(
+    liveDay: Int,
+    liveMonth: Int,
+    liveYear: Int,
+    referenceDate: Date = Date()
+  ): Int {
+    // 1. First test candidates from 0, 1, 2, -1, -2 for an exact date match
+    for (candidate in listOf(2, 1, 0, -1, -2)) {
+      val h = getHijriDate(referenceDate, adjustmentDays = candidate)
+      if (h.year == liveYear && h.month == liveMonth && h.day == liveDay) {
+        return candidate
+      }
+    }
+    // 2. Fallback: compute delta against unadjusted (0 days)
+    val unadjusted = getHijriDate(referenceDate, adjustmentDays = 0)
+    val deltaDays = (liveYear - unadjusted.year) * 354 + (liveMonth - unadjusted.month) * 30 + (liveDay - unadjusted.day)
+    return deltaDays.coerceIn(-2, 2)
+  }
+
+  /**
+   * Stores the authoritative live moon sighting date and auto-updates the active adjustment.
+   */
+  fun processAndStoreLiveHijriDate(
+    context: Context,
+    city: String,
+    country: String,
+    liveHijriDay: Int,
+    liveHijriMonth: Int,
+    liveHijriYear: Int
+  ): Int {
+    val adj = calculateAdjustmentForLiveDate(liveHijriDay, liveHijriMonth, liveHijriYear)
+    val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    prefs.edit()
+      .putInt(PREF_KEY_AUTO_DAYS, adj)
+      .putString(PREF_KEY_AUTO_SOURCE, "Live Moon Sighting ($city, $country)")
+      .putString(PREF_KEY_AUTO_CITY, "$city, $country")
+      .putLong(PREF_KEY_AUTO_TIMESTAMP, System.currentTimeMillis())
+      .apply()
+
+    if (isAutoAdjustmentEnabled(context)) {
+      prefs.edit().putInt(PREF_KEY_ACTIVE_ADJUSTMENT, adj).apply()
+      webCache.clear()
+    }
+    return adj
+  }
+
+  /**
+   * Queries authoritative AlAdhan live API to sync the official moon sighting date for the city/country.
+   */
+  suspend fun syncAutoAdjustment(
+    context: Context,
+    city: String,
+    country: String,
+    force: Boolean = false
+  ): Int = withContext(Dispatchers.IO) {
+    val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    val lastUpdated = prefs.getLong(PREF_KEY_AUTO_TIMESTAMP, 0L)
+    val lastCity = prefs.getString(PREF_KEY_AUTO_CITY, "") ?: ""
+    val now = System.currentTimeMillis()
+
+    // Cache valid for 6 hours unless forced or city changed
+    if (!force && (now - lastUpdated < 6 * 3600 * 1000L) && lastCity.contains(city, ignoreCase = true)) {
+      val cached = prefs.getInt(PREF_KEY_AUTO_DAYS, 2)
+      if (isAutoAdjustmentEnabled(context)) {
+        prefs.edit().putInt(PREF_KEY_ACTIVE_ADJUSTMENT, cached).apply()
+      }
+      return@withContext cached
+    }
+
+    try {
+      val encodedCity = URLEncoder.encode(city, "UTF-8")
+      val encodedCountry = URLEncoder.encode(country, "UTF-8")
+      val url = "https://api.aladhan.com/v1/timingsByCity?city=$encodedCity&country=$encodedCountry"
+      val request = Request.Builder().url(url).build()
+      val response = httpClient.newCall(request).execute()
+      if (response.isSuccessful) {
+        val body = response.body?.string()
+        if (body != null) {
+          val root = JSONObject(body)
+          val dataObj = root.optJSONObject("data")
+          val dateObj = dataObj?.optJSONObject("date")
+          val hijriObj = dateObj?.optJSONObject("hijri")
+          if (hijriObj != null) {
+            val hDay = hijriObj.optString("day").trim().toIntOrNull()
+            val hMonth = hijriObj.optJSONObject("month")?.optInt("number")
+            val hYear = hijriObj.optString("year").trim().toIntOrNull()
+            if (hDay != null && hMonth != null && hYear != null) {
+              return@withContext processAndStoreLiveHijriDate(
+                context = context,
+                city = city,
+                country = country,
+                liveHijriDay = hDay,
+                liveHijriMonth = hMonth,
+                liveHijriYear = hYear
+              )
+            }
+          }
+        }
+      }
+    } catch (e: Exception) {
+      android.util.Log.w("HijriDateHelper", "Failed to sync live moon sighting from web", e)
+    }
+
+    // Default adjustment for current country
+    val fallback = prefs.getInt(PREF_KEY_AUTO_DAYS, getCountryDefaultAdjustment(country))
+    if (isAutoAdjustmentEnabled(context)) {
+      prefs.edit().putInt(PREF_KEY_ACTIVE_ADJUSTMENT, fallback).apply()
+    }
+    return@withContext fallback
+  }
+
+  fun getCountryDefaultAdjustment(country: String): Int {
+    val c = country.trim().lowercase(Locale.US)
+    return when {
+      c.contains("bangladesh") || c.contains("pakistan") || c.contains("india") || c.contains("sri lanka") -> 2
+      c.contains("saudi") || c.contains("arabia") || c.contains("uae") || c.contains("emirates") ||
+        c.contains("qatar") || c.contains("kuwait") || c.contains("bahrain") || c.contains("oman") -> 2
+      c.contains("egypt") || c.contains("turkey") || c.contains("morocco") -> 2
+      else -> 2
+    }
   }
 
   /**

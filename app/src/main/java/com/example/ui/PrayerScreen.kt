@@ -1,11 +1,16 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
+import android.app.AlarmManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -18,6 +23,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -52,6 +61,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,6 +73,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -133,8 +144,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -144,6 +157,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -152,6 +166,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -171,7 +186,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
@@ -184,6 +204,7 @@ import com.example.update.AppUpdateManager
 import com.example.util.AlertSoundManager
 import com.example.util.AppLanguageHelper
 import com.example.util.HijriDateHelper
+import java.util.Locale
 import com.example.util.QiblaHelper
 import java.util.Date
 import kotlinx.coroutines.flow.StateFlow
@@ -217,7 +238,6 @@ fun PrayerScreen(
   val coroutineScope = rememberCoroutineScope()
 
   // Modal dialog states
-  var showSettingsScreen by remember { mutableStateOf(false) }
   var showCityDialog by remember { mutableStateOf(false) }
   var showQiblaCompass by remember { mutableStateOf(false) }
   var showTasbeehDialog by remember { mutableStateOf(false) }
@@ -228,6 +248,7 @@ fun PrayerScreen(
   var showImportantPrayersDialog by remember { mutableStateOf(false) }
   var showFeatureTipsDialog by remember { mutableStateOf(false) }
   var showMosqueFinderDialog by remember { mutableStateOf(false) }
+  var showLocalPrayerDialog by remember { mutableStateOf(false) }
 
   androidx.compose.runtime.LaunchedEffect(uiState.showTasbeehDialog) {
     if (uiState.showTasbeehDialog) {
@@ -240,6 +261,13 @@ fun PrayerScreen(
     if (uiState.showMosqueFinderDialog) {
       showMosqueFinderDialog = true
       viewModel.closeMosqueFinder()
+    }
+  }
+
+  androidx.compose.runtime.LaunchedEffect(uiState.showLocalPrayerDialog) {
+    if (uiState.showLocalPrayerDialog) {
+      showLocalPrayerDialog = true
+      viewModel.closeLocalPrayers()
     }
   }
 
@@ -322,24 +350,100 @@ fun PrayerScreen(
     }
   }
 
-  // Check Notification Permission (Android 13+)
+  // Check Notification Permission (Android 13+ runtime + OS notification toggle) & Exact Alarm permission
   var hasNotificationPermission by remember {
-    mutableStateOf(
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(
-          context,
-          Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
-      } else {
-        true
-      }
-    )
+    mutableStateOf(isNotificationsFullyEnabled(context))
   }
+  var hasExactAlarmPermission by remember {
+    mutableStateOf(isExactAlarmAllowed(context))
+  }
+  var hasAttemptedNotificationPrompt by rememberSaveable { mutableStateOf(false) }
 
   val notificationPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission()
-  ) { isGranted ->
-    hasNotificationPermission = isGranted
+  ) { _ ->
+    val enabled = isNotificationsFullyEnabled(context)
+    hasNotificationPermission = enabled
+    if (enabled) {
+      viewModel.rescheduleAlarms()
+    }
+  }
+
+  fun openAppNotificationSettings() {
+    try {
+      val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+          putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+      } else {
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+          data = Uri.parse("package:${context.packageName}")
+        }
+      }
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+    } catch (_: Exception) {
+      try {
+        context.startActivity(
+          Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        )
+      } catch (_: Exception) {}
+    }
+  }
+
+  fun requestOrOpenNotificationSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val postGranted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS
+      ) == PackageManager.PERMISSION_GRANTED
+      if (postGranted && !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+        openAppNotificationSettings()
+      } else if (!postGranted) {
+        val activity = context.findActivity()
+        val shouldShowRationale = activity != null &&
+          ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+        if (hasAttemptedNotificationPrompt && !shouldShowRationale) {
+          openAppNotificationSettings()
+        } else {
+          hasAttemptedNotificationPrompt = true
+          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+      } else {
+        hasNotificationPermission = true
+        viewModel.rescheduleAlarms()
+      }
+    } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+      openAppNotificationSettings()
+    } else {
+      hasNotificationPermission = true
+      viewModel.rescheduleAlarms()
+    }
+  }
+
+  fun openExactAlarmSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      try {
+        context.startActivity(
+          Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        )
+      } catch (_: Exception) {
+        try {
+          context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+              data = Uri.parse("package:${context.packageName}")
+              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+          )
+        } catch (_: Exception) {}
+      }
+    }
   }
 
   fun checkLocationPermission(): Boolean {
@@ -351,6 +455,48 @@ fun PrayerScreen(
       context,
       Manifest.permission.ACCESS_COARSE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
+  }
+
+  val combinedPermissionsLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestMultiplePermissions()
+  ) { permissions ->
+    val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+      ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+      ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    hasLocationPermission = fineGranted || coarseGranted
+    if (hasLocationPermission) {
+      viewModel.detectCurrentLocation()
+    }
+    val notifEnabled = isNotificationsFullyEnabled(context)
+    hasNotificationPermission = notifEnabled
+    if (notifEnabled) {
+      viewModel.rescheduleAlarms()
+    }
+  }
+
+  // Refresh permission states on resume (e.g. returning from Android Settings) and reschedule alarms when granted
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        val prevNotif = hasNotificationPermission
+        val prevExact = hasExactAlarmPermission
+        val nowNotif = isNotificationsFullyEnabled(context)
+        val nowExact = isExactAlarmAllowed(context)
+        hasNotificationPermission = nowNotif
+        hasExactAlarmPermission = nowExact
+        hasLocationPermission = checkLocationPermission()
+        viewModel.refreshNotificationPriority()
+        if ((!prevNotif && nowNotif) || (!prevExact && nowExact)) {
+          viewModel.rescheduleAlarms()
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
   }
 
   // Observe User Feedback events (testMessage in uiState)
@@ -367,16 +513,75 @@ fun PrayerScreen(
     }
   }
 
+  // Show the First Launch Setup Screen on the very first launch of the app
+  if (uiState.showFirstLaunchSetup) {
+    FirstLaunchSetupScreen(
+      uiState = uiState,
+      hasLocationPermission = hasLocationPermission,
+      hasNotificationPermission = hasNotificationPermission,
+      onLanguageSelected = { lang -> viewModel.setLanguage(lang) },
+      onThemeSelected = { theme -> viewModel.setTheme(theme) },
+      onRequestLocationPermission = {
+        if (checkLocationPermission()) {
+          hasLocationPermission = true
+          viewModel.detectCurrentLocation()
+        } else {
+          locationPermissionLauncher.launch(
+            arrayOf(
+              Manifest.permission.ACCESS_FINE_LOCATION,
+              Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+          )
+        }
+      },
+      onRequestNotificationPermission = {
+        requestOrOpenNotificationSettings()
+      },
+      onRequestAllPermissions = {
+        val needed = mutableListOf<String>()
+        if (!checkLocationPermission()) {
+          needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+          needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        } else {
+          hasLocationPermission = true
+          viewModel.detectCurrentLocation()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          val notifGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+          ) == PackageManager.PERMISSION_GRANTED
+          if (!notifGranted) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+          } else {
+            hasNotificationPermission = true
+          }
+        } else {
+          hasNotificationPermission = true
+        }
+        if (needed.isNotEmpty()) {
+          combinedPermissionsLauncher.launch(needed.toTypedArray())
+        }
+      },
+      onCompleteSetup = {
+        viewModel.completeFirstLaunchSetup()
+      }
+    )
+    return
+  }
+
   // If user navigated to Settings, render the dedicated SettingsScreen interface
-  if (showSettingsScreen) {
+  if (uiState.showSettingsScreen) {
     SettingsScreen(
       currentLanguage = uiState.appLanguage,
       currentTheme = uiState.appTheme,
       isDataSaverEnabled = uiState.isDataSaverEnabled,
+      notificationPriority = uiState.notificationPriority,
       onLanguageSelected = { lang -> viewModel.setLanguage(lang) },
       onThemeSelected = { theme -> viewModel.setTheme(theme) },
       onDataSaverToggled = { enabled -> viewModel.setDataSaverEnabled(enabled) },
-      onBack = { showSettingsScreen = false }
+      onNotificationPrioritySelected = { priority -> viewModel.setNotificationPriority(priority) },
+      onBack = { viewModel.closeSettings() }
     )
     return
   }
@@ -393,7 +598,7 @@ fun PrayerScreen(
           uiState = uiState,
           onOpenSettings = {
             coroutineScope.launch { drawerState.close() }
-            showSettingsScreen = true
+            viewModel.openSettings()
           },
           onToggleDataSaver = { enabled ->
             viewModel.setDataSaverEnabled(enabled)
@@ -430,6 +635,10 @@ fun PrayerScreen(
           onOpenMosqueFinder = {
             coroutineScope.launch { drawerState.close() }
             showMosqueFinderDialog = true
+          },
+          onOpenLocalPrayers = {
+            coroutineScope.launch { drawerState.close() }
+            showLocalPrayerDialog = true
           },
           onOpenHijriCalendar = {
             coroutineScope.launch { drawerState.close() }
@@ -508,7 +717,7 @@ fun PrayerScreen(
                 }
               },
               modifier = Modifier
-                .size(44.dp)
+                .size(40.dp)
                 .testTag("side_menu_button")
             ) {
               Icon(
@@ -531,136 +740,124 @@ fun PrayerScreen(
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.Bold,
                   maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
+                  softWrap = false
                 )
+                // City Pill in Landscape
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showCityDialog = true }
+                    .testTag("city_select_button")
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    if (uiState.isDetectingLocation) {
+                      CircularProgressIndicator(
+                        modifier = Modifier.size(11.dp),
+                        strokeWidth = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary
+                      )
+                    } else {
+                      Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = AppLanguageHelper.getString("select_city", uiState.appLanguage),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(12.dp)
+                      )
+                    }
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                      text = uiState.currentCity.name,
+                      style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                      fontWeight = FontWeight.SemiBold,
+                      color = MaterialTheme.colorScheme.primary,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                }
                 AnimatedDateHeader(
                   appLanguage = uiState.appLanguage,
+                  hijriAdjustmentDays = uiState.hijriAdjustmentDays,
                   onDateClick = { showHijriCalendarDialog = true }
                 )
               }
             } else {
-              Column(modifier = Modifier.padding(end = 4.dp).widthIn(max = 170.dp)) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(end = 4.dp)
+              ) {
                 Text(
                   text = "My Own Prayer", // App Name MUST NEVER CHANGE
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.Bold,
                   maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
+                  softWrap = false
                 )
                 AnimatedDateHeader(
                   appLanguage = uiState.appLanguage,
+                  hijriAdjustmentDays = uiState.hijriAdjustmentDays,
                   onDateClick = { showHijriCalendarDialog = true }
                 )
               }
             }
           },
           actions = {
+            // Offline badge indicator (when disconnected)
+            if (!uiState.isOnline) {
+              IconButton(
+                onClick = {},
+                modifier = Modifier
+                  .size(36.dp)
+                  .testTag("appbar_offline_badge")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.CloudOff,
+                  contentDescription = AppLanguageHelper.getString("offline_badge", uiState.appLanguage),
+                  tint = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.size(20.dp)
+                )
+              }
+            }
+
             // Tasbeeh Counter button (Bright primary color)
             IconButton(
               onClick = { showTasbeehDialog = true },
               modifier = Modifier
-                .size(40.dp)
+                .size(36.dp)
                 .testTag("tasbeeh_top_button")
             ) {
               Icon(
                 painter = painterResource(id = R.drawable.ic_tasbeeh),
                 contentDescription = AppLanguageHelper.getString("tasbeeh_counter", uiState.appLanguage),
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
               )
             }
 
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(2.dp))
 
             // Qibla Compass button
             IconButton(
               onClick = { showQiblaCompass = true },
               modifier = Modifier
-                .size(40.dp)
+                .size(36.dp)
                 .testTag("qibla_compass_button")
             ) {
               Icon(
                 imageVector = Icons.Default.Explore,
                 contentDescription = AppLanguageHelper.getString("qibla_compass", uiState.appLanguage),
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(20.dp)
               )
             }
 
-            // Offline badge indicator (when disconnected)
-            if (!uiState.isOnline) {
-              Spacer(modifier = Modifier.width(4.dp))
-              Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
-                modifier = Modifier
-                  .padding(end = 4.dp)
-                  .testTag("appbar_offline_badge")
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.CloudOff,
-                    contentDescription = "Offline",
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(13.dp)
-                  )
-                  Spacer(modifier = Modifier.width(3.dp))
-                  Text(
-                    text = AppLanguageHelper.getString("offline_badge", uiState.appLanguage),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                  )
-                }
-              }
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            // City & Location selector button (compact pill with GPS detector inside)
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-              modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { showCityDialog = true }
-                .testTag("city_select_button")
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                if (uiState.isDetectingLocation) {
-                  CircularProgressIndicator(
-                    modifier = Modifier.size(13.dp),
-                    strokeWidth = 1.5.dp,
-                    color = MaterialTheme.colorScheme.primary
-                  )
-                } else {
-                  Icon(
-                    imageVector = Icons.Default.LocationOn,
-                    contentDescription = AppLanguageHelper.getString("select_city", uiState.appLanguage),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(15.dp)
-                  )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = uiState.currentCity.name,
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.primary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.widthIn(max = 85.dp)
-                )
-              }
-            }
-
-            Spacer(modifier = Modifier.width(if (isLandscape) 16.dp else 4.dp))
+            Spacer(modifier = Modifier.width(if (isLandscape) 16.dp else 8.dp))
           }
         )
       }
@@ -684,6 +881,8 @@ fun PrayerScreen(
           ) {
             val uriHandler = LocalUriHandler.current
             if (isLandscape) {
+              val leftListState = rememberLazyListState()
+              val rightListState = rememberLazyListState()
               Row(
                 modifier = Modifier
                   .fillMaxHeight()
@@ -694,6 +893,7 @@ fun PrayerScreen(
               ) {
                 // Left Column (Overview, Banners, Hero Card, Ramadan, Solar Times)
                 LazyColumn(
+                  state = leftListState,
                   modifier = Modifier
                     .weight(0.44f)
                     .fillMaxHeight()
@@ -705,6 +905,7 @@ fun PrayerScreen(
                     uiState = uiState,
                     hasLocationPermission = hasLocationPermission,
                     hasNotificationPermission = hasNotificationPermission,
+                    hasExactAlarmPermission = hasExactAlarmPermission,
                     onGrantLocation = {
                       locationPermissionLauncher.launch(
                         arrayOf(
@@ -714,7 +915,10 @@ fun PrayerScreen(
                       )
                     },
                     onGrantNotification = {
-                      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                      requestOrOpenNotificationSettings()
+                    },
+                    onGrantExactAlarm = {
+                      openExactAlarmSettings()
                     },
                     onOpenUpdateDialog = { viewModel.openUpdateDialog() },
                     onDownloadApk = { url, name ->
@@ -738,6 +942,7 @@ fun PrayerScreen(
 
                 // Right Column (Obligatory, Voluntary, Forbidden, Battery, Testing, Footer)
                 LazyColumn(
+                  state = rightListState,
                   modifier = Modifier
                     .weight(0.56f)
                     .fillMaxHeight()
@@ -747,7 +952,8 @@ fun PrayerScreen(
                 ) {
                   prayerObligatorySection(
                     uiState = uiState,
-                    onTogglePrayer = onTogglePrayer
+                    onTogglePrayer = onTogglePrayer,
+                    onOpenLocalPrayers = { viewModel.openLocalPrayers() }
                   )
                   prayerVoluntarySection(
                     uiState = uiState,
@@ -770,20 +976,22 @@ fun PrayerScreen(
                     onCheckUpdates = { viewModel.checkForAppUpdates(silent = false) },
                     onSupportWorks = {
                       try {
-                        uriHandler.openUri("https://bhokto.com.bd/pay/thequransite")
+                        uriHandler.openUri("https://www.supportkori.com/thequransite")
                       } catch (e: Exception) {
                         android.util.Log.e("PrayerScreen", "Error opening support url", e)
                       }
                     },
                     onOpenQuranSite = {
-                      uriHandler.openUri("https://the-quran-site.vercel.app/")
+                      uriHandler.openUri("https://thequransite.dpdns.org/")
                     }
                   )
                 }
               }
             } else {
               // Portrait mode: centered single column layout
+              val portraitListState = rememberLazyListState()
               LazyColumn(
+                state = portraitListState,
                 modifier = Modifier
                   .fillMaxHeight()
                   .fillMaxWidth()
@@ -796,6 +1004,7 @@ fun PrayerScreen(
                   uiState = uiState,
                   hasLocationPermission = hasLocationPermission,
                   hasNotificationPermission = hasNotificationPermission,
+                  hasExactAlarmPermission = hasExactAlarmPermission,
                   onGrantLocation = {
                     locationPermissionLauncher.launch(
                       arrayOf(
@@ -805,7 +1014,10 @@ fun PrayerScreen(
                     )
                   },
                   onGrantNotification = {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    requestOrOpenNotificationSettings()
+                  },
+                  onGrantExactAlarm = {
+                    openExactAlarmSettings()
                   },
                   onOpenUpdateDialog = { viewModel.openUpdateDialog() },
                   onDownloadApk = { url, name ->
@@ -821,7 +1033,8 @@ fun PrayerScreen(
                 )
                 prayerObligatorySection(
                   uiState = uiState,
-                  onTogglePrayer = onTogglePrayer
+                  onTogglePrayer = onTogglePrayer,
+                  onOpenLocalPrayers = { viewModel.openLocalPrayers() }
                 )
                 prayerRamadanSection(
                   uiState = uiState,
@@ -850,13 +1063,13 @@ fun PrayerScreen(
                   onCheckUpdates = { viewModel.checkForAppUpdates(silent = false) },
                   onSupportWorks = {
                     try {
-                      uriHandler.openUri("https://bhokto.com.bd/pay/thequransite")
+                      uriHandler.openUri("https://www.supportkori.com/thequransite")
                     } catch (e: Exception) {
                       android.util.Log.e("PrayerScreen", "Error opening support url", e)
                     }
                   },
                   onOpenQuranSite = {
-                    uriHandler.openUri("https://the-quran-site.vercel.app/")
+                    uriHandler.openUri("https://thequransite.dpdns.org/")
                   }
                 )
               }
@@ -899,7 +1112,7 @@ fun PrayerScreen(
   }
 
   // Tasbeeh Counter Dialog
-  if (showTasbeehDialog || uiState.showTasbeehDialog) {
+  if (showTasbeehDialog) {
     TasbeehDialog(
       appLanguage = uiState.appLanguage,
       onDismiss = {
@@ -949,7 +1162,14 @@ fun PrayerScreen(
   if (showHijriCalendarDialog) {
     HijriCalendarDialog(
       appLanguage = uiState.appLanguage,
-      onDismiss = { showHijriCalendarDialog = false }
+      currentCity = uiState.currentCity,
+      onAdjustmentChanged = {
+        viewModel.refreshHijriAdjustment()
+      },
+      onDismiss = {
+        showHijriCalendarDialog = false
+        viewModel.refreshHijriAdjustment()
+      }
     )
   }
 
@@ -958,6 +1178,20 @@ fun PrayerScreen(
     MosqueFinderDialog(
       appLanguage = uiState.appLanguage,
       onDismiss = { showMosqueFinderDialog = false }
+    )
+  }
+
+  // Local Mosque Prayer Timings Dialog
+  if (showLocalPrayerDialog) {
+    LocalPrayerTimingsDialog(
+      appLanguage = uiState.appLanguage,
+      onDismiss = {
+        showLocalPrayerDialog = false
+        viewModel.closeLocalPrayers()
+      },
+      onTimingsUpdated = {
+        viewModel.refreshLocalPrayers()
+      }
     )
   }
 
@@ -983,6 +1217,8 @@ fun PrayerScreen(
           "TASBEEH" -> showTasbeehDialog = true
           "CUSTOM_SOUND" -> showCustomAlertSoundDialog = true
           "LANGUAGES" -> showLanguageDialog = true
+          "LOCAL_PRAYERS" -> showLocalPrayerDialog = true
+          "DATA_SAVER" -> viewModel.openSettings()
           "BUG_REPORT" -> {
             try {
               val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://forms.gle/kCME696PmqznV4LY8")).apply {
@@ -993,7 +1229,7 @@ fun PrayerScreen(
           }
           "SUPPORT_WORKS" -> {
             try {
-              val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://bhokto.com.bd/pay/thequransite")).apply {
+              val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.supportkori.com/thequransite")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
               }
               context.startActivity(intent)
@@ -1006,6 +1242,36 @@ fun PrayerScreen(
       },
       onTriggerNextDailyTip = {
         viewModel.triggerNextFeatureTipNotification()
+      }
+    )
+  }
+
+  // Support Popup Dialog
+  var showSupportDialog by remember { mutableStateOf(false) }
+  LaunchedEffect(uiState.showSupportPopup) {
+    if (uiState.showSupportPopup) {
+      showSupportDialog = true
+    }
+  }
+
+  if (showSupportDialog) {
+    SupportPopupDialog(
+      appLanguage = uiState.appLanguage,
+      onSupportWorks = {
+        viewModel.supportPopupClicked()
+        showSupportDialog = false
+      },
+      onNotNow = {
+        viewModel.dismissSupportPopupNotNow()
+        showSupportDialog = false
+      },
+      onNever = {
+        viewModel.dismissSupportPopupNever()
+        showSupportDialog = false
+      },
+      onDismiss = {
+        viewModel.dismissSupportPopupNotNow()
+        showSupportDialog = false
       }
     )
   }
@@ -1023,18 +1289,44 @@ fun PrayerScreen(
 // SECTION EXTENSIONS FOR ADAPTIVE PORTRAIT & LANDSCAPE DUAL-PANE LAYOUT
 // ====================================================================
 
+private fun isNotificationsFullyEnabled(context: Context): Boolean {
+  val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    ContextCompat.checkSelfPermission(
+      context,
+      Manifest.permission.POST_NOTIFICATIONS
+    ) == PackageManager.PERMISSION_GRANTED
+  } else {
+    true
+  }
+  return runtimeGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+}
+
+private fun isExactAlarmAllowed(context: Context): Boolean {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+  val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return true
+  return alarmManager.canScheduleExactAlarms()
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+  is Activity -> this
+  is ContextWrapper -> baseContext.findActivity()
+  else -> null
+}
+
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerStatusBannersSection(
   uiState: PrayerUiState,
   hasLocationPermission: Boolean,
   hasNotificationPermission: Boolean,
+  hasExactAlarmPermission: Boolean,
   onGrantLocation: () -> Unit,
   onGrantNotification: () -> Unit,
+  onGrantExactAlarm: () -> Unit,
   onOpenUpdateDialog: () -> Unit,
   onDownloadApk: (String, String?) -> Unit,
   onOpenUri: (String) -> Unit
 ) {
   // Immediate Internet Reconnection Banner
-  if (uiState.justUpdatedFromInternet) {
+  if (uiState.justUpdatedFromInternet && uiState.isOnline) {
     item(key = "internet_restored_banner") {
       Card(
         colors = CardDefaults.cardColors(
@@ -1151,8 +1443,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerStatusBannersSe
     }
   }
 
-  // Notification Permission Alert
-  if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+  // Notification Permission Alert (covers both Android 13+ runtime permission and OS notification toggle)
+  if (!hasNotificationPermission) {
     item(key = "notification_permission_alert") {
       Card(
         colors = CardDefaults.cardColors(
@@ -1190,6 +1482,56 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerStatusBannersSe
               modifier = Modifier.testTag("grant_permission_button")
             ) {
               Text(AppLanguageHelper.getString("grant_permission", uiState.appLanguage))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Exact Alarm Permission Alert (Android 12+ if exact alarm access was revoked)
+  if (!hasExactAlarmPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    item(key = "exact_alarm_permission_alert") {
+      Card(
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.errorContainer
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          modifier = Modifier.padding(16.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = Icons.Default.Warning,
+            contentDescription = "Exact alarm permission alert",
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(32.dp)
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = AppLanguageHelper.getString("exact_alarm_permission_needed", uiState.appLanguage),
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+              text = AppLanguageHelper.getString("exact_alarm_permission_desc", uiState.appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+              onClick = onGrantExactAlarm,
+              colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError
+              ),
+              modifier = Modifier.testTag("grant_exact_alarm_button")
+            ) {
+              Text(AppLanguageHelper.getString("exact_alarm_permission_btn", uiState.appLanguage))
             }
           }
         }
@@ -1265,7 +1607,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerHeroSection(
   onOpenQibla: () -> Unit,
   onOpenCity: () -> Unit = {}
 ) {
-  item(key = "hero_card") {
+  item(key = "hero_card", contentType = "hero_card") {
     NextPrayerHeroCard(
       currentPrayer = uiState.currentPrayer,
       activeForbiddenTime = uiState.activeForbiddenTime,
@@ -1289,7 +1631,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerRamadanSection(
 ) {
   if (uiState.isRamadanSeason || uiState.previewRamadanMode) {
     uiState.ramadanTiming?.let { timing ->
-      item(key = "ramadan_iftar_suhoor_section") {
+      item(key = "ramadan_iftar_suhoor_section", contentType = "ramadan_card") {
         RamadanIftarSuhoorCard(
           ramadanTiming = timing,
           appLanguage = uiState.appLanguage,
@@ -1304,7 +1646,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerRamadanSection(
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerSolarTimesSection(
   uiState: PrayerUiState
 ) {
-  item(key = "solar_times_card") {
+  item(key = "solar_times_card", contentType = "solar_times_card") {
     SolarTimesCard(
       solarTimes = uiState.solarTimes,
       appLanguage = uiState.appLanguage
@@ -1314,9 +1656,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerSolarTimesSecti
 
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerObligatorySection(
   uiState: PrayerUiState,
-  onTogglePrayer: (String, Boolean) -> Unit
+  onTogglePrayer: (String, Boolean) -> Unit,
+  onOpenLocalPrayers: () -> Unit = {}
 ) {
-  item(key = "obligatory_section_header") {
+  item(key = "obligatory_section_header", contentType = "section_header") {
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -1354,6 +1697,72 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerObligatorySecti
       onToggleNotification = onTogglePrayer
     )
   }
+
+  item(key = "local_prayer_timings_button", contentType = "action_banner") {
+    Card(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 4.dp)
+        .clip(RoundedCornerShape(16.dp))
+        .clickable { onOpenLocalPrayers() }
+        .testTag("btn_local_prayer_timings"),
+      shape = RoundedCornerShape(16.dp),
+      colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+      ),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.weight(1f)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(38.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                painter = painterResource(id = R.drawable.ic_mosque),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+              )
+            }
+          }
+          Column {
+            Text(
+              text = AppLanguageHelper.getString("local_prayer_timings", uiState.appLanguage),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+              text = AppLanguageHelper.getString("local_prayer_timings_sub", uiState.appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(20.dp)
+        )
+      }
+    }
+  }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerVoluntarySection(
@@ -1362,7 +1771,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerVoluntarySectio
   onOpenImportantPrayers: () -> Unit
 ) {
   if (uiState.voluntaryPrayers.isNotEmpty()) {
-    item(key = "voluntary_section_header") {
+    item(key = "voluntary_section_header", contentType = "section_header") {
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -1397,7 +1806,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerVoluntarySectio
       )
     }
 
-    item(key = "important_prayers_banner") {
+    item(key = "important_prayers_banner", contentType = "action_banner") {
       Card(
         modifier = Modifier
           .fillMaxWidth()
@@ -1454,7 +1863,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerForbiddenSectio
   uiState: PrayerUiState,
   onToggleForbidden: (String, Boolean) -> Unit
 ) {
-  item(key = "forbidden_times_card") {
+  item(key = "forbidden_times_card", contentType = "forbidden_card") {
     ForbiddenPrayerTimesCard(
       forbiddenTimes = uiState.forbiddenTimes,
       appLanguage = uiState.appLanguage,
@@ -1466,7 +1875,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerForbiddenSectio
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerBatterySection(
   uiState: PrayerUiState
 ) {
-  item(key = "battery_architecture_card") {
+  item(key = "battery_architecture_card", contentType = "battery_card") {
     BatteryArchitectureCard(
       syncSource = uiState.syncSource,
       lastSynced = uiState.lastSyncedFormatted,
@@ -1481,7 +1890,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerTestingSection(
   onScheduleTestAlarm: (Int) -> Unit,
   onTogglePreviewMode: () -> Unit
 ) {
-  item(key = "testing_verification_card") {
+  item(key = "testing_verification_card", contentType = "testing_card") {
     Card(
       colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface
@@ -2195,14 +2604,15 @@ fun ForbiddenPrayerTimesCard(
   onToggleNotification: (String, Boolean) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier
 ) {
-  val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  val surfaceColor = MaterialTheme.colorScheme.surface
+  val isDark = remember(surfaceColor) { surfaceColor.luminance() < 0.5f }
   val redContainerBg = if (isDark) Color(0xFF2A0D10) else Color(0xFFFEE2E2)
   val redBorderColor = if (isDark) Color(0xFF7F1D1D) else Color(0xFFF87171)
   val redTitleColor = if (isDark) Color(0xFFFCA5A5) else Color(0xFF991B1B)
   val redBodyColor = if (isDark) Color(0xFFFECACA) else Color(0xFF7F1D1D)
   val redActiveBadgeBg = Color(0xFFDC2626)
 
-  val anyActive = forbiddenTimes.any { it.isActiveNow }
+  val anyActive = remember(forbiddenTimes) { forbiddenTimes.any { it.isActiveNow } }
 
   Card(
     modifier = modifier
@@ -2299,9 +2709,14 @@ fun ForbiddenRow(
     if (isDark) Color.Transparent else Color(0x33FFFFFF)
   }
 
-  val localizedName = item.getLocalizedName(appLanguage)
-  val localizedDesc = item.getLocalizedDescription(appLanguage)
-  val localizedInterval = AppLanguageHelper.localizeInterval(item.intervalFormatted, appLanguage)
+  val localizedName = remember(item.name, appLanguage) { item.getLocalizedName(appLanguage) }
+  val localizedDesc = remember(item.name, appLanguage) { item.getLocalizedDescription(appLanguage) }
+  val localizedInterval = remember(item.intervalFormatted, appLanguage) {
+    AppLanguageHelper.localizeInterval(item.intervalFormatted, appLanguage).replace(" ", "\u00A0")
+  }
+  val onToggleClick = remember(item.name, item.notificationEnabled, onToggleNotification) {
+    { onToggleNotification(item.name, !item.notificationEnabled) }
+  }
 
   Surface(
     shape = RoundedCornerShape(10.dp),
@@ -2320,16 +2735,12 @@ fun ForbiddenRow(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Text(
+          AdaptiveMarqueeText(
             text = localizedName,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = titleColor,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-              .weight(1f, fill = false)
-              .basicMarquee(iterations = Int.MAX_VALUE)
+            modifier = Modifier.weight(1f, fill = false)
           )
           if (item.isActiveNow) {
             Spacer(modifier = Modifier.width(6.dp))
@@ -2350,16 +2761,12 @@ fun ForbiddenRow(
             }
           }
         }
-        Text(
+        AdaptiveMarqueeText(
           text = localizedDesc,
           style = MaterialTheme.typography.bodySmall,
           color = bodyColor.copy(alpha = 0.85f),
           fontSize = 11.sp,
-          maxLines = 1,
-          softWrap = false,
-          modifier = Modifier
-            .fillMaxWidth()
-            .basicMarquee(iterations = Int.MAX_VALUE)
+          modifier = Modifier.fillMaxWidth()
         )
       }
 
@@ -2369,7 +2776,7 @@ fun ForbiddenRow(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
-          text = localizedInterval.replace(" ", "\u00A0"),
+          text = localizedInterval,
           style = MaterialTheme.typography.bodyMedium,
           fontWeight = FontWeight.Bold,
           color = titleColor,
@@ -2393,7 +2800,7 @@ fun ForbiddenRow(
             modifier = Modifier
               .size(36.dp)
               .clip(CircleShape)
-              .clickable { onToggleNotification(item.name, !item.notificationEnabled) }
+              .clickable(onClick = onToggleClick)
               .testTag("forbidden_notif_toggle_${item.name.replace(" ", "_").lowercase()}")
           ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -2419,6 +2826,8 @@ fun ForbiddenRow(
 /**
  * Live Sun Location & Celestial Sky Arc Card.
  * Displays real-time sun position along the horizon, elevation angle, solar milestones, and daylight duration.
+ * Separates static sky paths (cached via drawWithCache) from the rotating/pulsing sun indicator (isolated graphicsLayer)
+ * to keep 120Hz scrolling smooth on low-powered CPUs.
  */
 @Composable
 fun SolarTimesCard(
@@ -2426,12 +2835,16 @@ fun SolarTimesCard(
   appLanguage: String = "en",
   modifier: Modifier = Modifier
 ) {
-  val sunriseFormatted = AppLanguageHelper.localizeTime(solarTimes.sunriseFormatted, appLanguage)
-  val sunsetFormatted = AppLanguageHelper.localizeTime(solarTimes.sunsetFormatted, appLanguage)
+  val sunriseFormatted = remember(solarTimes.sunriseFormatted, appLanguage) {
+    AppLanguageHelper.localizeTime(solarTimes.sunriseFormatted, appLanguage)
+  }
+  val sunsetFormatted = remember(solarTimes.sunsetFormatted, appLanguage) {
+    AppLanguageHelper.localizeTime(solarTimes.sunsetFormatted, appLanguage)
+  }
   val isDark = isSystemInDarkTheme()
 
   val infiniteTransition = rememberInfiniteTransition(label = "solar_pulse")
-  val pulseAnim by infiniteTransition.animateFloat(
+  val pulseState = infiniteTransition.animateFloat(
     initialValue = 1f,
     targetValue = 1.35f,
     animationSpec = infiniteRepeatable(
@@ -2439,6 +2852,15 @@ fun SolarTimesCard(
       repeatMode = RepeatMode.Reverse
     ),
     label = "sun_pulse"
+  )
+  val sunRotationState = infiniteTransition.animateFloat(
+    initialValue = 0f,
+    targetValue = 360f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(24000, easing = LinearEasing),
+      repeatMode = RepeatMode.Restart
+    ),
+    label = "sun_rotation"
   )
 
   Card(
@@ -2507,185 +2929,287 @@ fun SolarTimesCard(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Live Celestial Arc Canvas
+      // Live Celestial Arc: Static cached backdrop + hardware-layered zero-alloc animated Sun/Moon
+      val progress = solarTimes.currentProgress.coerceIn(0f, 1f)
+      val isSunAbove = solarTimes.isSunAboveHorizon
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .height(125.dp)
       ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          val canvasWidth = size.width
-          val canvasHeight = size.height
+        // Layer 1: Static sky horizon, dotted arc, filled daylight area, and anchor dots (cached in drawWithCache)
+        Spacer(
+          modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
+              val canvasWidth = size.width
+              val canvasHeight = size.height
+              val marginH = 34.dp.toPx()
+              val horizonY = canvasHeight * 0.74f
+              val arcHeight = canvasHeight * 0.58f
+              val startX = marginH
+              val endX = canvasWidth - marginH
+              val spanX = endX - startX
 
-          val marginH = 34.dp.toPx()
-          val horizonY = canvasHeight * 0.74f
-          val arcHeight = canvasHeight * 0.58f
+              val horizonDashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+              val arcDashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+              val horizonStart = Offset(12.dp.toPx(), horizonY)
+              val horizonEnd = Offset(canvasWidth - 12.dp.toPx(), horizonY)
+              val horizonColor = if (isDark) Color(0x33FFFFFF) else Color(0x28000000)
+              val horizonStrokeW = 1.5.dp.toPx()
 
-          val startX = marginH
-          val endX = canvasWidth - marginH
-          val spanX = endX - startX
-
-          val horizonDashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
-          val arcDashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-
-          // 1. Draw dashed horizon line
-          drawLine(
-            color = if (isDark) Color(0x33FFFFFF) else Color(0x28000000),
-            start = Offset(12.dp.toPx(), horizonY),
-            end = Offset(canvasWidth - 12.dp.toPx(), horizonY),
-            strokeWidth = 1.5.dp.toPx(),
-            pathEffect = horizonDashEffect
-          )
-
-          // 2. Draw base celestial sky arc (dotted)
-          val totalSteps = 60
-          val baseArcPath = Path()
-          for (i in 0..totalSteps) {
-            val t = i / totalSteps.toFloat()
-            val px = startX + t * spanX
-            val py = horizonY - 4f * arcHeight * t * (1f - t)
-            if (i == 0) baseArcPath.moveTo(px, py) else baseArcPath.lineTo(px, py)
-          }
-
-          drawPath(
-            path = baseArcPath,
-            color = if (isDark) Color(0x40F59E0B) else Color(0x35F59E0B),
-            style = Stroke(
-              width = 2.dp.toPx(),
-              pathEffect = arcDashEffect,
-              cap = StrokeCap.Round
-            )
-          )
-
-          // 3. If Sun is above horizon: draw filled daylight path and golden active arc
-          if (solarTimes.isSunAboveHorizon) {
-            val progress = solarTimes.currentProgress.coerceIn(0f, 1f)
-            val activeSteps = (progress * totalSteps).toInt().coerceAtLeast(1)
-
-            // Shaded under-curve gradient
-            val fillPath = Path().apply {
-              moveTo(startX, horizonY)
-              for (i in 0..activeSteps) {
-                val t = (i / totalSteps.toFloat()).coerceAtMost(progress)
-                val px = startX + t * spanX
-                val py = horizonY - 4f * arcHeight * t * (1f - t)
-                lineTo(px, py)
+              val totalSteps = 60
+              val baseArcPath = Path().apply {
+                for (i in 0..totalSteps) {
+                  val t = i / totalSteps.toFloat()
+                  val px = startX + t * spanX
+                  val py = horizonY - 4f * arcHeight * t * (1f - t)
+                  if (i == 0) moveTo(px, py) else lineTo(px, py)
+                }
               }
-              val lastX = startX + progress * spanX
-              lineTo(lastX, horizonY)
-              close()
-            }
-
-            drawPath(
-              path = fillPath,
-              brush = Brush.verticalGradient(
-                colors = listOf(
-                  Color(0x30F59E0B),
-                  Color(0x06F59E0B)
-                ),
-                startY = horizonY - arcHeight,
-                endY = horizonY
-              )
-            )
-
-            // Glowing traversed arc stroke
-            val activeArcPath = Path().apply {
-              moveTo(startX, horizonY)
-              for (i in 1..activeSteps) {
-                val t = (i / totalSteps.toFloat()).coerceAtMost(progress)
-                val px = startX + t * spanX
-                val py = horizonY - 4f * arcHeight * t * (1f - t)
-                lineTo(px, py)
-              }
-            }
-
-            drawPath(
-              path = activeArcPath,
-              brush = Brush.horizontalGradient(
-                colors = listOf(
-                  Color(0xFFF59E0B),
-                  Color(0xFFFBBF24),
-                  Color(0xFFFDE047)
-                ),
-                startX = startX,
-                endX = endX
-              ),
-              style = Stroke(
-                width = 3.5.dp.toPx(),
-                cap = StrokeCap.Round
-              )
-            )
-
-            // Live Sun Orb position on arc
-            val sunX = startX + progress * spanX
-            val sunY = horizonY - 4f * arcHeight * progress * (1f - progress)
-
-            // Outer pulsing aura
-            drawCircle(
-              color = Color(0x33F59E0B),
-              radius = 16.dp.toPx() * pulseAnim,
-              center = Offset(sunX, sunY)
-            )
-
-            // Middle glowing halo
-            drawCircle(
-              color = Color(0x66FBBF24),
-              radius = 11.dp.toPx(),
-              center = Offset(sunX, sunY)
-            )
-
-            // Golden Core
-            drawCircle(
-              color = Color(0xFFF59E0B),
-              radius = 7.dp.toPx(),
-              center = Offset(sunX, sunY)
-            )
-
-            // Brilliant white center sparkle
-            drawCircle(
-              color = Color.White,
-              radius = 3.dp.toPx(),
-              center = Offset(sunX, sunY)
-            )
-          } else {
-            // Night-time: Draw subtle sub-horizon night arc and moon position
-            val nightArcHeight = canvasHeight * 0.22f
-            val nightArcPath = Path()
-            for (i in 0..totalSteps) {
-              val t = i / totalSteps.toFloat()
-              val px = startX + t * spanX
-              val py = horizonY + 4f * nightArcHeight * t * (1f - t)
-              if (i == 0) nightArcPath.moveTo(px, py) else nightArcPath.lineTo(px, py)
-            }
-            drawPath(
-              path = nightArcPath,
-              color = if (isDark) Color(0x2860A5FA) else Color(0x203B82F6),
-              style = Stroke(
-                width = 1.5.dp.toPx(),
+              val baseArcColor = if (isDark) Color(0x40F59E0B) else Color(0x35F59E0B)
+              val baseArcStroke = Stroke(
+                width = 2.dp.toPx(),
                 pathEffect = arcDashEffect,
                 cap = StrokeCap.Round
               )
-            )
 
-            // Center night indicator
-            val moonX = canvasWidth * 0.5f
-            val moonY = horizonY + nightArcHeight * 0.9f
-            drawCircle(
-              color = if (isDark) Color(0x4093C5FD) else Color(0x303B82F6),
-              radius = 8.dp.toPx(),
-              center = Offset(moonX, moonY)
-            )
-            drawCircle(
-              color = if (isDark) Color(0xFF93C5FD) else Color(0xFF60A5FA),
-              radius = 4.dp.toPx(),
-              center = Offset(moonX, moonY)
-            )
-          }
+              val fillPath: Path?
+              val fillBrush: Brush?
+              val activeArcPath: Path?
+              val activeArcBrush: Brush?
+              val activeArcStroke: Stroke?
+              val nightArcPath: Path?
+              val nightArcColor = if (isDark) Color(0x2860A5FA) else Color(0x203B82F6)
+              val nightArcStroke: Stroke?
 
-          // Draw ground anchor points at Sunrise and Sunset
-          drawCircle(color = Color(0xFFD97706), radius = 3.dp.toPx(), center = Offset(startX, horizonY))
-          drawCircle(color = Color(0xFFEA580C), radius = 3.dp.toPx(), center = Offset(endX, horizonY))
-        }
+              if (isSunAbove) {
+                val activeSteps = (progress * totalSteps).toInt().coerceAtLeast(1)
+                fillPath = Path().apply {
+                  moveTo(startX, horizonY)
+                  for (i in 0..activeSteps) {
+                    val t = (i / totalSteps.toFloat()).coerceAtMost(progress)
+                    val px = startX + t * spanX
+                    val py = horizonY - 4f * arcHeight * t * (1f - t)
+                    lineTo(px, py)
+                  }
+                  lineTo(startX + progress * spanX, horizonY)
+                  close()
+                }
+                fillBrush = Brush.verticalGradient(
+                  colors = listOf(Color(0x30F59E0B), Color(0x06F59E0B)),
+                  startY = horizonY - arcHeight,
+                  endY = horizonY
+                )
+                activeArcPath = Path().apply {
+                  moveTo(startX, horizonY)
+                  for (i in 1..activeSteps) {
+                    val t = (i / totalSteps.toFloat()).coerceAtMost(progress)
+                    val px = startX + t * spanX
+                    val py = horizonY - 4f * arcHeight * t * (1f - t)
+                    lineTo(px, py)
+                  }
+                }
+                activeArcBrush = Brush.horizontalGradient(
+                  colors = listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFFDE047)),
+                  startX = startX,
+                  endX = endX
+                )
+                activeArcStroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                nightArcPath = null
+                nightArcStroke = null
+              } else {
+                fillPath = null
+                fillBrush = null
+                activeArcPath = null
+                activeArcBrush = null
+                activeArcStroke = null
+                val nightArcHeight = canvasHeight * 0.22f
+                nightArcPath = Path().apply {
+                  for (i in 0..totalSteps) {
+                    val t = i / totalSteps.toFloat()
+                    val px = startX + t * spanX
+                    val py = horizonY + 4f * nightArcHeight * t * (1f - t)
+                    if (i == 0) moveTo(px, py) else lineTo(px, py)
+                  }
+                }
+                nightArcStroke = Stroke(
+                  width = 1.5.dp.toPx(),
+                  pathEffect = arcDashEffect,
+                  cap = StrokeCap.Round
+                )
+              }
+
+              val dotRadius = 3.dp.toPx()
+              val sunriseDot = Offset(startX, horizonY)
+              val sunsetDot = Offset(endX, horizonY)
+
+              onDrawBehind {
+                drawLine(
+                  color = horizonColor,
+                  start = horizonStart,
+                  end = horizonEnd,
+                  strokeWidth = horizonStrokeW,
+                  pathEffect = horizonDashEffect
+                )
+                drawPath(path = baseArcPath, color = baseArcColor, style = baseArcStroke)
+                if (isSunAbove && fillPath != null && fillBrush != null && activeArcPath != null && activeArcBrush != null && activeArcStroke != null) {
+                  drawPath(path = fillPath, brush = fillBrush)
+                  drawPath(path = activeArcPath, brush = activeArcBrush, style = activeArcStroke)
+                } else if (nightArcPath != null && nightArcStroke != null) {
+                  drawPath(path = nightArcPath, color = nightArcColor, style = nightArcStroke)
+                }
+                drawCircle(color = Color(0xFFD97706), radius = dotRadius, center = sunriseDot)
+                drawCircle(color = Color(0xFFEA580C), radius = dotRadius, center = sunsetDot)
+              }
+            }
+        )
+
+        // Layer 2: Hardware-isolated Sun/Moon indicator with pre-cached geometry & brushes
+        Spacer(
+          modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {}
+            .drawWithCache {
+              val canvasWidth = size.width
+              val canvasHeight = size.height
+              val marginH = 34.dp.toPx()
+              val horizonY = canvasHeight * 0.74f
+              val arcHeight = canvasHeight * 0.58f
+              val startX = marginH
+              val endX = canvasWidth - marginH
+              val spanX = endX - startX
+
+              if (isSunAbove) {
+                val sunX = startX + progress * spanX
+                val sunY = horizonY - 4f * arcHeight * progress * (1f - progress)
+                val sunCenter = Offset(sunX, sunY)
+
+                val diskRadius = 8.5.dp.toPx()
+                val auraOuterR = 22.dp.toPx()
+                val auraInnerR = 16.dp.toPx()
+                val rimRadius = diskRadius + 0.8.dp.toPx()
+                val innerSunR = 5.dp.toPx()
+                val coreR = 3.dp.toPx()
+                val sparkleLen = 4.2.dp.toPx()
+                val sparkleStrokeW = 1.2.dp.toPx()
+
+                val rayStartR = diskRadius + 1.2.dp.toPx()
+                val majorRayEndR = rayStartR + 8.dp.toPx()
+                val minorRayEndR = rayStartR + 5.dp.toPx()
+                val majorStrokeW = 2.6.dp.toPx()
+                val minorStrokeW = 1.8.dp.toPx()
+
+                val numRays = 12
+                val rayStarts = Array(numRays) { Offset.Zero }
+                val rayEnds = Array(numRays) { Offset.Zero }
+                val rayStrokeWidths = FloatArray(numRays)
+                val flarePaths = ArrayList<Path>(6)
+                val halfSpreadAngle = (10f * (PI / 180f)).toFloat()
+                val flareTipR = diskRadius + 4.5.dp.toPx()
+
+                for (i in 0 until numRays) {
+                  val isMajor = i % 2 == 0
+                  val angle = i * (2f * PI.toFloat() / numRays)
+                  val cosA = cos(angle)
+                  val sinA = sin(angle)
+                  val endR = if (isMajor) majorRayEndR else minorRayEndR
+                  rayStarts[i] = Offset(cosA * rayStartR, sinA * rayStartR)
+                  rayEnds[i] = Offset(cosA * endR, sinA * endR)
+                  rayStrokeWidths[i] = if (isMajor) majorStrokeW else minorStrokeW
+
+                  if (isMajor) {
+                    val leftA = angle - halfSpreadAngle
+                    val rightA = angle + halfSpreadAngle
+                    flarePaths.add(
+                      Path().apply {
+                        moveTo(cos(leftA) * diskRadius, sin(leftA) * diskRadius)
+                        lineTo(cosA * flareTipR, sinA * flareTipR)
+                        lineTo(cos(rightA) * diskRadius, sin(rightA) * diskRadius)
+                        close()
+                      }
+                    )
+                  }
+                }
+
+                val rayBrush = Brush.radialGradient(
+                  colors = listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xCCEA580C)),
+                  center = Offset.Zero,
+                  radius = majorRayEndR + 4.dp.toPx()
+                )
+                val sphereBrush = Brush.radialGradient(
+                  colors = listOf(Color(0xFFFEF08A), Color(0xFFFBBF24), Color(0xFFF59E0B)),
+                  center = Offset(-diskRadius * 0.2f, -diskRadius * 0.2f),
+                  radius = diskRadius
+                )
+                val sparkleStartH = Offset(-sparkleLen, 0f)
+                val sparkleEndH = Offset(sparkleLen, 0f)
+                val sparkleStartV = Offset(0f, -sparkleLen)
+                val sparkleEndV = Offset(0f, sparkleLen)
+
+                onDrawBehind {
+                  val pulse = pulseState.value
+                  val rot = sunRotationState.value
+                  val rayScale = 0.85f + 0.15f * pulse
+
+                  drawCircle(color = Color(0x1EF59E0B), radius = auraOuterR * pulse, center = sunCenter)
+                  drawCircle(color = Color(0x35FBBF24), radius = auraInnerR * pulse, center = sunCenter)
+
+                  withTransform({
+                    translate(left = sunX, top = sunY)
+                    rotate(degrees = rot, pivot = Offset.Zero)
+                    scale(scaleX = rayScale, scaleY = rayScale, pivot = Offset.Zero)
+                  }) {
+                    for (i in 0 until numRays) {
+                      drawLine(
+                        brush = rayBrush,
+                        start = rayStarts[i],
+                        end = rayEnds[i],
+                        strokeWidth = rayStrokeWidths[i],
+                        cap = StrokeCap.Round
+                      )
+                    }
+                    for (i in 0 until flarePaths.size) {
+                      drawPath(path = flarePaths[i], color = Color(0xDDF59E0B))
+                    }
+                  }
+
+                  drawCircle(color = Color(0xFFEA580C), radius = rimRadius, center = sunCenter)
+                  withTransform({ translate(left = sunX, top = sunY) }) {
+                    drawCircle(brush = sphereBrush, radius = diskRadius, center = Offset.Zero)
+                  }
+                  drawCircle(color = Color(0xFFFEF9C3), radius = innerSunR, center = sunCenter)
+                  drawCircle(color = Color.White, radius = coreR, center = sunCenter)
+                  withTransform({ translate(left = sunX, top = sunY) }) {
+                    drawLine(color = Color.White, start = sparkleStartH, end = sparkleEndH, strokeWidth = sparkleStrokeW, cap = StrokeCap.Round)
+                    drawLine(color = Color.White, start = sparkleStartV, end = sparkleEndV, strokeWidth = sparkleStrokeW, cap = StrokeCap.Round)
+                  }
+                }
+              } else {
+                val nightArcHeight = canvasHeight * 0.22f
+                val moonX = canvasWidth * 0.5f
+                val moonY = horizonY + nightArcHeight * 0.9f
+                val moonCenter = Offset(moonX, moonY)
+                val moonCutoutCenter = Offset(moonX + 3.2.dp.toPx(), moonY - 2.2.dp.toPx())
+                val starCenter = Offset(moonX + 7.dp.toPx(), moonY - 4.dp.toPx())
+                val moonGlowR = 12.dp.toPx()
+                val moonRadius = 6.5.dp.toPx()
+                val starRadius = 1.5.dp.toPx()
+                val moonGlowColor = if (isDark) Color(0x3060A5FA) else Color(0x253B82F6)
+                val moonBodyColor = if (isDark) Color(0xFFBAE6FD) else Color(0xFF3B82F6)
+                val bgSurfaceColor = if (isDark) Color(0xFF1E293B) else Color(0xFFFFFFFF)
+                val starColor = if (isDark) Color(0xFFE0F2FE) else Color(0xFF60A5FA)
+
+                onDrawBehind {
+                  val pulse = pulseState.value
+                  drawCircle(color = moonGlowColor, radius = moonGlowR * pulse, center = moonCenter)
+                  drawCircle(color = moonBodyColor, radius = moonRadius, center = moonCenter)
+                  drawCircle(color = bgSurfaceColor, radius = moonRadius * 0.85f, center = moonCutoutCenter)
+                  drawCircle(color = starColor, radius = starRadius, center = starCenter)
+                }
+              }
+            }
+        )
       }
 
       // Celestial Milestones: Sunrise and Sunset
@@ -2873,6 +3397,8 @@ fun NextPrayerHeroCard(
   }
 
   val isForbidden = activeForbiddenTime != null
+  val surfaceColor = MaterialTheme.colorScheme.surface
+  val isLightTheme = remember(surfaceColor) { surfaceColor.luminance() >= 0.5f }
 
   // When forbidden: Forbidden time is always prominently on top.
   // Otherwise, when almost close to next prayer: upcoming is on top and current is below.
@@ -2907,54 +3433,64 @@ fun NextPrayerHeroCard(
     else -> topPrayer?.type?.arabicName ?: ""
   }
 
-  val cardGradient = if (isForbidden) {
-    listOf(
-      Color(0xFF58101C),
-      Color(0xFF7F1D1D),
-      Color(0xFF450A0A)
-    )
-  } else {
-    listOf(
-      Color(0xFF064E3B),
-      Color(0xFF047857),
-      Color(0xFF0F5132)
-    )
-  }
-
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(24.dp),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
   ) {
     Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .background(Brush.linearGradient(cardGradient))
-        .padding(18.dp)
+      modifier = Modifier.fillMaxWidth()
     ) {
+      HeroPrayerCardMosqueBackground(
+        isForbidden = isForbidden,
+        isLightTheme = isLightTheme,
+        modifier = Modifier.matchParentSize()
+      )
       Column(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(18.dp)
       ) {
+        // Top Header Row: Status Tag & City Pill on left, Qibla on right
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.Top
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            val tagBg = when {
-              isForbidden -> Color(0x52EF4444)
-              showUpcomingOnTop -> Color(0x3DFDE047)
-              else -> Color(0x33FFFFFF)
-            }
-            val tagTextColor = when {
-              isForbidden -> Color(0xFFFECACA)
-              showUpcomingOnTop -> Color(0xFFFDE047)
-              else -> Color(0xFFFEF3C7)
-            }
+          val tagBg = when {
+            isForbidden && isLightTheme -> Color(0xD9FFF1F2)
+            isForbidden -> Color(0x52EF4444)
+            showUpcomingOnTop && isLightTheme -> Color(0xE6FEFCE8)
+            showUpcomingOnTop -> Color(0x3DFDE047)
+            isLightTheme -> Color.White.copy(alpha = 0.78f)
+            else -> Color(0x33FFFFFF)
+          }
+          val tagTextColor = when {
+            isForbidden && isLightTheme -> Color(0xFF991B1B)
+            isForbidden -> Color(0xFFFECACA)
+            showUpcomingOnTop && isLightTheme -> Color(0xFF854D0E)
+            showUpcomingOnTop -> Color(0xFFFDE047)
+            isLightTheme -> Color(0xFF0F5132)
+            else -> Color(0xFFFEF3C7)
+          }
 
+          Row(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
             Surface(
               shape = RoundedCornerShape(8.dp),
-              color = tagBg
+              color = tagBg,
+              border = if (isLightTheme) {
+                BorderStroke(
+                  0.8.dp,
+                  if (isForbidden) Color(0x40EF4444) else Color(0x450F5132)
+                )
+              } else {
+                null
+              },
+              modifier = Modifier.weight(1f, fill = false)
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2964,7 +3500,7 @@ fun NextPrayerHeroCard(
                   Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = null,
-                    tint = Color(0xFFFECACA),
+                    tint = if (isLightTheme) Color(0xFFDC2626) else Color(0xFFFECACA),
                     modifier = Modifier.size(12.dp)
                   )
                   Spacer(modifier = Modifier.width(4.dp))
@@ -2972,7 +3508,7 @@ fun NextPrayerHeroCard(
                   Icon(
                     imageVector = Icons.Outlined.Brightness5,
                     contentDescription = null,
-                    tint = Color(0xFFFDE047),
+                    tint = if (isLightTheme) Color(0xFFD97706) else Color(0xFFFDE047),
                     modifier = Modifier.size(12.dp)
                   )
                   Spacer(modifier = Modifier.width(4.dp))
@@ -2981,109 +3517,44 @@ fun NextPrayerHeroCard(
                     modifier = Modifier
                       .size(6.dp)
                       .clip(CircleShape)
-                      .background(Color(0xFF86EFAC))
+                      .background(if (isLightTheme) Color(0xFF0F5132) else Color(0xFF86EFAC))
                   )
                   Spacer(modifier = Modifier.width(5.dp))
                 }
-                Text(
+                AdaptiveMarqueeText(
                   text = topTag,
                   style = MaterialTheme.typography.labelSmall,
                   color = tagTextColor,
                   fontWeight = FontWeight.Bold,
-                  letterSpacing = 0.8.sp,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
+                  letterSpacing = 0.8.sp
                 )
               }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .basicMarquee(iterations = Int.MAX_VALUE),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Text(
-                text = topPrayerName,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false
-              )
-              if (topArabicName.isNotEmpty()) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                  text = topArabicName,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Normal,
-                  color = if (isForbidden) Color(0xFFFECACA) else Color(0xCCFEF3C7),
-                  maxLines = 1,
-                  softWrap = false
-                )
-              }
+            // Compact City Pill right next to the tag (unweighted so it is measured first and never hidden)
+            val pillBg = when {
+              isLightTheme && isForbidden -> Color(0xD9FFF1F2)
+              isLightTheme -> Color.White.copy(alpha = 0.82f)
+              else -> Color(0x33FFFFFF)
             }
-
-            Text(
-              text = topTimeFormatted.replace(" ", "\u00A0"),
-              style = MaterialTheme.typography.titleLarge,
-              color = if (isForbidden) Color(0xFFFECACA) else Color(0xFFFDE047),
-              fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
-              softWrap = false,
-              modifier = Modifier
-                .fillMaxWidth()
-                .basicMarquee(iterations = Int.MAX_VALUE)
-            )
-
-            if (!isForbidden && !showUpcomingOnTop && topPrayer?.type == PrayerType.TAHAJJUD) {
-              Spacer(modifier = Modifier.height(3.dp))
-              Text(
-                text = "• ${AppLanguageHelper.getString("isha_makruh_hero", appLanguage)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFFEF08A),
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-              )
-            } else if (!isForbidden && !showUpcomingOnTop && topPrayer?.type == PrayerType.ISHA && topPrayer.isMakruh) {
-              Spacer(modifier = Modifier.height(3.dp))
-              Text(
-                text = "• ${AppLanguageHelper.getString("isha_makruh_desc", appLanguage)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFFEF08A),
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-              )
+            val pillContentColor = when {
+              isLightTheme && isForbidden -> Color(0xFF7F1D1D)
+              isLightTheme -> Color(0xFF0F5132)
+              else -> Color(0xFFFEF3C7)
             }
-
-            if (isForbidden) {
-              Spacer(modifier = Modifier.height(3.dp))
-              Text(
-                text = AppLanguageHelper.getString("prohibited_now_sub", appLanguage),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xEEFECACA),
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-              )
-            }
-          }
-
-          Spacer(modifier = Modifier.width(8.dp))
-
-          Column(horizontalAlignment = Alignment.End) {
             Surface(
               shape = RoundedCornerShape(8.dp),
-              color = Color(0x33FFFFFF),
+              color = pillBg,
+              border = if (isLightTheme) {
+                BorderStroke(
+                  0.8.dp,
+                  if (isForbidden) Color(0x40EF4444) else Color(0x450F5132)
+                )
+              } else {
+                null
+              },
               modifier = Modifier
+                .widthIn(max = 135.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable { onOpenCity() }
                 .testTag("hero_city_button")
@@ -3095,58 +3566,177 @@ fun NextPrayerHeroCard(
                 Icon(
                   imageVector = Icons.Default.LocationOn,
                   contentDescription = AppLanguageHelper.getString("select_city", appLanguage),
-                  tint = Color(0xFFFEF3C7),
-                  modifier = Modifier.size(14.dp)
+                  tint = pillContentColor,
+                  modifier = Modifier.size(13.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(
+                AdaptiveMarqueeText(
                   text = cityName.split(",")[0],
-                  style = MaterialTheme.typography.labelMedium,
+                  style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.SemiBold,
-                  color = Color(0xFFFEF3C7),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.widthIn(max = 110.dp)
+                  color = pillContentColor,
+                  modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Icon(
                   imageVector = Icons.Default.KeyboardArrowDown,
                   contentDescription = null,
-                  tint = Color(0xFFFEF3C7),
-                  modifier = Modifier.size(14.dp)
-                )
-              }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Quick Qibla button in hero card
-            Surface(
-              shape = RoundedCornerShape(8.dp),
-              color = Color(0x26FFFFFF),
-              modifier = Modifier.clickable { onOpenQibla() }
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Icon(
-                  imageVector = Icons.Default.Explore,
-                  contentDescription = "Qibla direction",
-                  tint = Color(0xFFFDE047),
-                  modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = "${AppLanguageHelper.getString("qibla", appLanguage)} ${AppLanguageHelper.localizeNumbers("${qiblaBearing.toInt()}°", appLanguage)}",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.Bold,
-                  color = Color(0xFFFDE047),
-                  maxLines = 1
+                  tint = pillContentColor,
+                  modifier = Modifier.size(13.dp)
                 )
               }
             }
           }
+
+          Spacer(modifier = Modifier.width(6.dp))
+
+          // Quick Qibla button in hero card (right aligned)
+          val qiblaBg = when {
+            isLightTheme && isForbidden -> Color(0xD9FFF1F2)
+            isLightTheme -> Color.White.copy(alpha = 0.82f)
+            else -> Color(0x26FFFFFF)
+          }
+          val qiblaTextColor = when {
+            isLightTheme && isForbidden -> Color(0xFF7F1D1D)
+            isLightTheme -> Color(0xFF0F5132)
+            else -> Color(0xFFFEF3C7)
+          }
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = qiblaBg,
+            border = if (isLightTheme) {
+              BorderStroke(
+                0.8.dp,
+                if (isForbidden) Color(0x40EF4444) else Color(0x450F5132)
+              )
+            } else {
+              null
+            },
+            modifier = Modifier.clickable { onOpenQibla() }
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Default.Explore,
+                contentDescription = "Qibla direction",
+                tint = if (isLightTheme) Color(0xFFD97706) else Color(0xFFFDE047),
+                modifier = Modifier.size(13.dp)
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(
+                text = "${AppLanguageHelper.getString("qibla", appLanguage)} ${AppLanguageHelper.localizeNumbers("${qiblaBearing.toInt()}°", appLanguage)}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = qiblaTextColor,
+                maxLines = 1,
+                softWrap = false
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Prayer Name & Arabic Name
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          AdaptiveMarqueeText(
+            text = topPrayerName,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = when {
+              isLightTheme && isForbidden -> Color(0xFF7F1D1D)
+              isLightTheme -> Color(0xFF022C22)
+              else -> Color.White
+            },
+            modifier = Modifier.weight(1f, fill = false)
+          )
+          if (topArabicName.isNotEmpty()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = topArabicName,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Normal,
+              color = when {
+                isLightTheme && isForbidden -> Color(0xFF991B1B)
+                isLightTheme -> Color(0xFF0F5132)
+                isForbidden -> Color(0xFFFECACA)
+                else -> Color(0xCCFEF3C7)
+              },
+              maxLines = 1,
+              softWrap = false
+            )
+          }
+        }
+
+        Text(
+          text = topTimeFormatted.replace(" ", "\u00A0"),
+          style = MaterialTheme.typography.titleLarge,
+          color = when {
+            isLightTheme && isForbidden -> Color(0xFFDC2626)
+            isLightTheme -> Color(0xFFB45309)
+            isForbidden -> Color(0xFFFECACA)
+            else -> Color(0xFFFDE047)
+          },
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth()
+        )
+
+        if (!isForbidden && !showUpcomingOnTop && topPrayer?.type == PrayerType.TAHAJJUD) {
+          Spacer(modifier = Modifier.height(3.dp))
+          AdaptiveMarqueeText(
+            text = "• ${AppLanguageHelper.getString("isha_makruh_hero", appLanguage)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isLightTheme) Color(0xFFB45309) else Color(0xFFFEF08A),
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp
+          )
+        } else if (!isForbidden && !showUpcomingOnTop && topPrayer?.type == PrayerType.ISHA && topPrayer.isMakruh) {
+          Spacer(modifier = Modifier.height(3.dp))
+          val locMakruh = if (!topPrayer.makruhTimeFormatted.isNullOrEmpty()) {
+            AppLanguageHelper.localizeTime(topPrayer.makruhTimeFormatted, appLanguage)
+          } else ""
+          val descText = if (locMakruh.isNotEmpty()) {
+            String.format(Locale.getDefault(), AppLanguageHelper.getString("isha_makruh_active_desc", appLanguage), locMakruh)
+          } else {
+            AppLanguageHelper.getString("isha_makruh_desc", appLanguage)
+          }
+          AdaptiveMarqueeText(
+            text = "• $descText",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isLightTheme) Color(0xFFB45309) else Color(0xFFFEF08A),
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp
+          )
+        } else if (!isForbidden && !showUpcomingOnTop && topPrayer?.type == PrayerType.ISHA && topPrayer.isMakruhSoon) {
+          Spacer(modifier = Modifier.height(3.dp))
+          val locMakruh = if (!topPrayer.makruhTimeFormatted.isNullOrEmpty()) {
+            AppLanguageHelper.localizeTime(topPrayer.makruhTimeFormatted, appLanguage)
+          } else "--:--"
+          val heroText = String.format(Locale.getDefault(), AppLanguageHelper.getString("isha_makruh_soon_hero", appLanguage), locMakruh)
+          AdaptiveMarqueeText(
+            text = heroText,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isLightTheme) Color(0xFFC2410C) else Color(0xFFFED7AA),
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp
+          )
+        }
+
+        if (isForbidden) {
+          Spacer(modifier = Modifier.height(3.dp))
+          AdaptiveMarqueeText(
+            text = AppLanguageHelper.getString("prohibited_now_sub", appLanguage),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isLightTheme) Color(0xFF991B1B) else Color(0xEEFECACA)
+          )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -3159,14 +3749,27 @@ fun NextPrayerHeroCard(
               prayer = nextPrayer,
               countdownText = countdownText,
               countdownFlow = countdownFlow,
-              appLanguage = appLanguage
+              appLanguage = appLanguage,
+              isForbidden = true,
+              isLightTheme = isLightTheme
             )
           } else {
-            CountdownTimerBar(countdownText = countdownText, countdownFlow = countdownFlow, appLanguage = appLanguage)
+            CountdownTimerBar(
+              countdownText = countdownText,
+              countdownFlow = countdownFlow,
+              appLanguage = appLanguage,
+              isForbidden = true,
+              isLightTheme = isLightTheme
+            )
           }
         } else if (showUpcomingOnTop) {
           // Approaching next prayer: Countdown bar is on top, current prayer is smaller below
-          CountdownTimerBar(countdownText = countdownText, countdownFlow = countdownFlow, appLanguage = appLanguage)
+          CountdownTimerBar(
+            countdownText = countdownText,
+            countdownFlow = countdownFlow,
+            appLanguage = appLanguage,
+            isLightTheme = isLightTheme
+          )
 
           if (bottomPrayer != null) {
             Spacer(modifier = Modifier.height(10.dp))
@@ -3180,7 +3783,8 @@ fun NextPrayerHeroCard(
               label = AppLanguageHelper.getString("current_prefix", appLanguage).replace(":", "").trim(),
               prayer = bottomPrayer,
               statusText = secondaryStatusText,
-              appLanguage = appLanguage
+              appLanguage = appLanguage,
+              isLightTheme = isLightTheme
             )
           }
         } else {
@@ -3190,13 +3794,25 @@ fun NextPrayerHeroCard(
               prayer = bottomPrayer,
               countdownText = countdownText,
               countdownFlow = countdownFlow,
-              appLanguage = appLanguage
+              appLanguage = appLanguage,
+              isLightTheme = isLightTheme
             )
           } else {
-            CountdownTimerBar(countdownText = countdownText, countdownFlow = countdownFlow, appLanguage = appLanguage)
+            CountdownTimerBar(
+              countdownText = countdownText,
+              countdownFlow = countdownFlow,
+              appLanguage = appLanguage,
+              isLightTheme = isLightTheme
+            )
           }
         }
       }
+      HeroPrayerCardEdgeShine(
+        isForbidden = isForbidden,
+        isLightTheme = isLightTheme,
+        cornerRadius = 24.dp,
+        modifier = Modifier.matchParentSize()
+      )
     }
   }
 }
@@ -3206,17 +3822,51 @@ private fun CompactUpcomingPrayerBar(
   prayer: PrayerItem,
   countdownText: String,
   countdownFlow: StateFlow<String>? = null,
-  appLanguage: String = "en"
+  appLanguage: String = "en",
+  isForbidden: Boolean = false,
+  isLightTheme: Boolean = false
 ) {
-  val icon = getPrayerIcon(prayer.type)
-  val liveCountdown = countdownFlow?.collectAsStateWithLifecycle()?.value ?: countdownText
-  val localizedName = prayer.type.getLocalizedName(appLanguage)
-  val localizedTime = AppLanguageHelper.localizeTime(prayer.timeFormatted, appLanguage)
-  val localizedCountdown = AppLanguageHelper.localizeCountdown(liveCountdown, appLanguage)
+  val icon = remember(prayer.type) { getPrayerIcon(prayer.type) }
+  val localizedName = remember(prayer.type, appLanguage) { prayer.type.getLocalizedName(appLanguage) }
+  val timeDisplay = remember(prayer.timeFormatted, prayer.endTimeFormatted, appLanguage) {
+    val start = AppLanguageHelper.localizeTime(prayer.timeFormatted, appLanguage)
+    if (!prayer.endTimeFormatted.isNullOrEmpty()) {
+      val end = AppLanguageHelper.localizeTime(prayer.endTimeFormatted, appLanguage)
+      "$start - $end".replace(" ", "\u00A0")
+    } else {
+      start.replace(" ", "\u00A0")
+    }
+  }
+
+  val borderBrush = remember(isForbidden, isLightTheme) {
+    val barBorderColors = when {
+      isForbidden -> listOf(
+        Color(0xFFF87171).copy(alpha = 0.92f),
+        Color(0xFFFCA5A5),
+        Color(0xFFEF4444).copy(alpha = 0.92f)
+      )
+      isLightTheme -> listOf(
+        Color(0xFF0F5132).copy(alpha = 0.85f),
+        Color(0xFF2E7857),
+        Color(0xFF0F5132).copy(alpha = 0.85f)
+      )
+      else -> listOf(
+        Color(0xFF34D399).copy(alpha = 0.88f),
+        Color(0xFF6EE7B7),
+        Color(0xFF10B981).copy(alpha = 0.88f)
+      )
+    }
+    Brush.horizontalGradient(barBorderColors)
+  }
 
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = Color(0x28000000),
+    color = when {
+      isLightTheme -> Color.White.copy(alpha = 0.88f)
+      isForbidden -> Color(0x38200408)
+      else -> Color(0x3801120C)
+    },
+    border = BorderStroke(1.8.dp, borderBrush),
     modifier = Modifier.fillMaxWidth()
   ) {
     Row(
@@ -3234,46 +3884,66 @@ private fun CompactUpcomingPrayerBar(
           modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .background(Color(0x33FFFFFF)),
+            .background(
+              when {
+                isLightTheme && isForbidden -> Color(0x24EF4444)
+                isLightTheme -> Color(0xFFD1E7DD).copy(alpha = 0.85f)
+                isForbidden -> Color(0x2EF87171)
+                else -> Color(0x2634D399)
+              }
+            ),
           contentAlignment = Alignment.Center
         ) {
           Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color(0xFFFDE047),
+            tint = when {
+              isLightTheme && isForbidden -> Color(0xFFDC2626)
+              isLightTheme -> Color(0xFFD97706)
+              else -> Color(0xFFFDE047)
+            },
             modifier = Modifier.size(18.dp)
           )
         }
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = buildAnnotatedString {
+          val upcomingAnnotated = remember(localizedName, appLanguage, isLightTheme, isForbidden) {
+            buildAnnotatedString {
               append(AppLanguageHelper.getString("upcoming_prefix", appLanguage))
-              withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) {
+              withStyle(
+                SpanStyle(
+                  fontWeight = FontWeight.Bold,
+                  color = when {
+                    isLightTheme && isForbidden -> Color(0xFF7F1D1D)
+                    isLightTheme -> Color(0xFF022C22)
+                    else -> Color.White
+                  }
+                )
+              ) {
                 append(localizedName)
               }
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xCCFFFFFF),
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-          )
-          val timeDisplay = if (!prayer.endTimeFormatted.isNullOrEmpty()) {
-            val start = localizedTime
-            val end = AppLanguageHelper.localizeTime(prayer.endTimeFormatted, appLanguage)
-            "$start - $end"
-          } else {
-            localizedTime
+            }
           }
           Text(
-            text = timeDisplay.replace(" ", "\u00A0"),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xFFFDE047),
+            text = upcomingAnnotated,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (isLightTheme) Color(0xFF0F5132) else Color(0xCCFFFFFF),
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+            overflow = TextOverflow.Ellipsis
+          )
+          Text(
+            text = timeDisplay,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = when {
+              isLightTheme && isForbidden -> Color(0xFFB91C1C)
+              isLightTheme -> Color(0xFFB45309)
+              else -> Color(0xFFFDE047)
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
           )
         }
       }
@@ -3282,7 +3952,15 @@ private fun CompactUpcomingPrayerBar(
 
       Surface(
         shape = RoundedCornerShape(8.dp),
-        color = Color(0x38000000)
+        color = if (isLightTheme) Color.White.copy(alpha = 0.94f) else Color(0x47000000),
+        border = BorderStroke(
+          1.2.dp,
+          when {
+            isForbidden -> Color(0x8CF87171)
+            isLightTheme -> Color(0x990F5132)
+            else -> Color(0x9910B981)
+          }
+        )
       ) {
         Row(
           modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -3291,19 +3969,23 @@ private fun CompactUpcomingPrayerBar(
           Icon(
             imageVector = Icons.Outlined.Brightness5,
             contentDescription = null,
-            tint = Color(0xFFFDE047),
+            tint = when {
+              isLightTheme && isForbidden -> Color(0xFFDC2626)
+              isLightTheme -> Color(0xFFD97706)
+              else -> Color(0xFFFDE047)
+            },
             modifier = Modifier.size(13.dp)
           )
           Spacer(modifier = Modifier.width(4.dp))
-          Text(
-            text = "${AppLanguageHelper.getString("in_prefix", appLanguage)}$localizedCountdown",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFFFDE047),
-            letterSpacing = 0.3.sp,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+          LiveUpcomingCountdownText(
+            countdownFlow = countdownFlow,
+            fallbackCountdown = countdownText,
+            appLanguage = appLanguage,
+            textColor = when {
+              isLightTheme && isForbidden -> Color(0xFF991B1B)
+              isLightTheme -> Color(0xFFB45309)
+              else -> Color(0xFFFDE047)
+            }
           )
         }
       }
@@ -3311,20 +3993,46 @@ private fun CompactUpcomingPrayerBar(
   }
 }
 
+/**
+ * Isolated leaf composable for the 1-second countdown badge so ticking every second
+ * only recomposes this single Text node rather than the whole UpcomingPrayerBar.
+ */
+@Composable
+private fun LiveUpcomingCountdownText(
+  countdownFlow: StateFlow<String>?,
+  fallbackCountdown: String,
+  appLanguage: String,
+  textColor: Color = Color(0xFFFDE047)
+) {
+  val liveCountdown = countdownFlow?.collectAsStateWithLifecycle()?.value ?: fallbackCountdown
+  val localizedCountdown = AppLanguageHelper.localizeCountdown(liveCountdown, appLanguage)
+  Text(
+    text = "${AppLanguageHelper.getString("in_prefix", appLanguage)}$localizedCountdown",
+    style = MaterialTheme.typography.labelMedium,
+    fontWeight = FontWeight.Bold,
+    color = textColor,
+    letterSpacing = 0.3.sp,
+    maxLines = 1,
+    softWrap = false
+  )
+}
+
 @Composable
 private fun CompactSecondaryPrayerBar(
   label: String,
   prayer: PrayerItem,
   statusText: String,
-  appLanguage: String = "en"
+  appLanguage: String = "en",
+  isLightTheme: Boolean = false
 ) {
-  val icon = getPrayerIcon(prayer.type)
-  val localizedName = prayer.type.getLocalizedName(appLanguage)
-  val localizedTime = AppLanguageHelper.localizeTime(prayer.timeFormatted, appLanguage)
+  val icon = remember(prayer.type) { getPrayerIcon(prayer.type) }
+  val localizedName = remember(prayer.type, appLanguage) { prayer.type.getLocalizedName(appLanguage) }
+  val localizedTime = remember(prayer.timeFormatted, appLanguage) { AppLanguageHelper.localizeTime(prayer.timeFormatted, appLanguage) }
 
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = Color(0x28000000),
+    color = if (isLightTheme) Color.White.copy(alpha = 0.88f) else Color(0x3801120C),
+    border = BorderStroke(1.5.dp, if (isLightTheme) Color(0x990F5132) else Color(0x8534D399)),
     modifier = Modifier.fillMaxWidth()
   ) {
     Row(
@@ -3342,37 +4050,41 @@ private fun CompactSecondaryPrayerBar(
           modifier = Modifier
             .size(28.dp)
             .clip(CircleShape)
-            .background(Color(0x26FFFFFF)),
+            .background(if (isLightTheme) Color(0xFFD1E7DD).copy(alpha = 0.85f) else Color(0x26FFFFFF)),
           contentAlignment = Alignment.Center
         ) {
           Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color(0xCCFEF3C7),
+            tint = if (isLightTheme) Color(0xFF0F5132) else Color(0xCCFEF3C7),
             modifier = Modifier.size(15.dp)
           )
         }
         Spacer(modifier = Modifier.width(8.dp))
         val timeDisplay = if (!prayer.endTimeFormatted.isNullOrEmpty()) {
-          val start = localizedTime
           val end = AppLanguageHelper.localizeTime(prayer.endTimeFormatted, appLanguage)
-          "$start - $end"
+          "$localizedTime - $end"
         } else {
           localizedTime
         }
         Text(
           text = buildAnnotatedString {
             append("$label: ")
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = Color.White)) {
+            withStyle(
+              SpanStyle(
+                fontWeight = FontWeight.SemiBold,
+                color = if (isLightTheme) Color(0xFF022C22) else Color.White
+              )
+            ) {
               append(localizedName)
             }
             append(" (${timeDisplay.replace(" ", "\u00A0")})")
           },
           style = MaterialTheme.typography.bodySmall,
-          color = Color(0xB3FFFFFF),
+          color = if (isLightTheme) Color(0xFF0F5132) else Color(0xB3FFFFFF),
           maxLines = 1,
           softWrap = false,
-          modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+          overflow = TextOverflow.Ellipsis
         )
       }
 
@@ -3380,12 +4092,12 @@ private fun CompactSecondaryPrayerBar(
 
       Surface(
         shape = RoundedCornerShape(6.dp),
-        color = Color(0x28FFFFFF)
+        color = if (isLightTheme) Color(0xFFD1E7DD).copy(alpha = 0.85f) else Color(0x28FFFFFF)
       ) {
         Text(
           text = statusText,
           style = MaterialTheme.typography.labelSmall,
-          color = Color(0xEEFFFFFF),
+          color = if (isLightTheme) Color(0xFF0A3622) else Color(0xEEFFFFFF),
           maxLines = 1,
           modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
@@ -3398,14 +4110,39 @@ private fun CompactSecondaryPrayerBar(
 private fun CountdownTimerBar(
   countdownText: String,
   countdownFlow: StateFlow<String>? = null,
-  appLanguage: String = "en"
+  appLanguage: String = "en",
+  isForbidden: Boolean = false,
+  isLightTheme: Boolean = false
 ) {
-  val liveCountdown = countdownFlow?.collectAsStateWithLifecycle()?.value ?: countdownText
-  val localizedCountdown = AppLanguageHelper.localizeCountdown(liveCountdown, appLanguage)
+  val borderBrush = remember(isForbidden, isLightTheme) {
+    val barBorderColors = when {
+      isForbidden -> listOf(
+        Color(0xFFF87171).copy(alpha = 0.92f),
+        Color(0xFFFCA5A5),
+        Color(0xFFEF4444).copy(alpha = 0.92f)
+      )
+      isLightTheme -> listOf(
+        Color(0xFF0F5132).copy(alpha = 0.85f),
+        Color(0xFF2E7857),
+        Color(0xFF0F5132).copy(alpha = 0.85f)
+      )
+      else -> listOf(
+        Color(0xFF34D399).copy(alpha = 0.88f),
+        Color(0xFF6EE7B7),
+        Color(0xFF10B981).copy(alpha = 0.88f)
+      )
+    }
+    Brush.horizontalGradient(barBorderColors)
+  }
 
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = Color(0x24000000),
+    color = when {
+      isLightTheme -> Color.White.copy(alpha = 0.88f)
+      isForbidden -> Color(0x38200408)
+      else -> Color(0x3801120C)
+    },
+    border = BorderStroke(1.8.dp, borderBrush),
     modifier = Modifier.fillMaxWidth()
   ) {
     Row(
@@ -3420,29 +4157,58 @@ private fun CountdownTimerBar(
         Icon(
           imageVector = Icons.Outlined.Brightness5,
           contentDescription = null,
-          tint = Color(0xFFFDE047),
+          tint = when {
+            isLightTheme && isForbidden -> Color(0xFFDC2626)
+            isLightTheme -> Color(0xFFD97706)
+            else -> Color(0xFFFDE047)
+          },
           modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
           text = AppLanguageHelper.getString("time_remaining", appLanguage),
           style = MaterialTheme.typography.bodyMedium,
-          color = Color(0xE6FFFFFF),
+          color = when {
+            isLightTheme && isForbidden -> Color(0xFF7F1D1D)
+            isLightTheme -> Color(0xFF022C22)
+            else -> Color(0xE6FFFFFF)
+          },
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
         )
       }
-      Text(
-        text = localizedCountdown,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        color = Color(0xFFFDE047),
-        letterSpacing = 0.5.sp,
-        maxLines = 1,
-        softWrap = false
+      LiveTimerBarCountdownText(
+        countdownFlow = countdownFlow,
+        fallbackCountdown = countdownText,
+        appLanguage = appLanguage,
+        textColor = when {
+          isLightTheme && isForbidden -> Color(0xFF991B1B)
+          isLightTheme -> Color(0xFFB45309)
+          else -> Color(0xFFFDE047)
+        }
       )
     }
   }
+}
+
+@Composable
+private fun LiveTimerBarCountdownText(
+  countdownFlow: StateFlow<String>?,
+  fallbackCountdown: String,
+  appLanguage: String,
+  textColor: Color = Color(0xFFFDE047)
+) {
+  val liveCountdown = countdownFlow?.collectAsStateWithLifecycle()?.value ?: fallbackCountdown
+  val localizedCountdown = AppLanguageHelper.localizeCountdown(liveCountdown, appLanguage)
+  Text(
+    text = localizedCountdown,
+    style = MaterialTheme.typography.titleMedium,
+    fontWeight = FontWeight.Bold,
+    color = textColor,
+    letterSpacing = 0.5.sp,
+    maxLines = 1,
+    softWrap = false
+  )
 }
 
 @Composable
@@ -3530,6 +4296,40 @@ fun ArchitectureBullet(title: String, desc: String) {
   }
 }
 
+/**
+ * Single-line Text that only attaches Modifier.basicMarquee if the text actually overflows
+ * horizontally. Keeps zero MarqueeModifierNode overhead for strings that fit cleanly.
+ */
+@Composable
+private fun AdaptiveMarqueeText(
+  text: String,
+  style: androidx.compose.ui.text.TextStyle,
+  color: Color,
+  modifier: Modifier = Modifier,
+  fontWeight: FontWeight? = null,
+  fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
+  letterSpacing: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified
+) {
+  var isOverflowing by remember(text) { mutableStateOf(false) }
+  Text(
+    text = text,
+    style = style,
+    color = color,
+    fontWeight = fontWeight,
+    fontSize = fontSize,
+    letterSpacing = letterSpacing,
+    maxLines = 1,
+    softWrap = false,
+    overflow = TextOverflow.Clip,
+    onTextLayout = { layoutResult ->
+      if (layoutResult.hasVisualOverflow && !isOverflowing) {
+        isOverflowing = true
+      }
+    },
+    modifier = if (isOverflowing) modifier.basicMarquee(iterations = Int.MAX_VALUE) else modifier
+  )
+}
+
 @Composable
 fun PrayerRowCard(
   prayer: PrayerItem,
@@ -3554,16 +4354,42 @@ fun PrayerRowCard(
     else -> MaterialTheme.colorScheme.onSurface
   }
 
-  val icon = getPrayerIcon(prayer.type)
-  val localizedName = prayer.type.getLocalizedName(appLanguage)
-  val localizedDesc = prayer.type.getLocalizedDescription(appLanguage)
-  val localizedTime = AppLanguageHelper.localizeTime(prayer.timeFormatted, appLanguage)
+  val surfaceColor = MaterialTheme.colorScheme.surface
+  val isDarkSurface = remember(surfaceColor) { surfaceColor.luminance() < 0.5f }
+  val icon = remember(prayer.type) { getPrayerIcon(prayer.type) }
+  val localizedName = remember(prayer.type, appLanguage) { prayer.type.getLocalizedName(appLanguage) }
+  val localizedDesc = remember(prayer.type, appLanguage) { prayer.type.getLocalizedDescription(appLanguage) }
+  val localizedTime = remember(prayer.timeFormatted, appLanguage) {
+    AppLanguageHelper.localizeTime(prayer.timeFormatted, appLanguage).replace(" ", "\u00A0")
+  }
+  val bottomText = remember(prayer, appLanguage, localizedDesc, isCurrent, isHighlighted, isPassed) {
+    when {
+      prayer.isMakruhSoon && !prayer.makruhTimeFormatted.isNullOrEmpty() -> {
+        val locMakruh = AppLanguageHelper.localizeTime(prayer.makruhTimeFormatted, appLanguage)
+        String.format(Locale.getDefault(), AppLanguageHelper.getString("isha_makruh_soon_desc", appLanguage), locMakruh)
+      }
+      prayer.isMakruh && !prayer.makruhTimeFormatted.isNullOrEmpty() -> {
+        val locMakruh = AppLanguageHelper.localizeTime(prayer.makruhTimeFormatted, appLanguage)
+        String.format(Locale.getDefault(), AppLanguageHelper.getString("isha_makruh_active_desc", appLanguage), locMakruh)
+      }
+      prayer.isMakruh -> AppLanguageHelper.getString("isha_makruh_desc", appLanguage)
+      isCurrent -> "${AppLanguageHelper.getString("current_prayer_prefix", appLanguage)}$localizedDesc"
+      isHighlighted -> localizedDesc
+      isPassed && localizedDesc.isNotEmpty() -> "${AppLanguageHelper.getString("passed_prefix", appLanguage)}$localizedDesc"
+      isPassed -> AppLanguageHelper.getString("passed_label", appLanguage)
+      localizedDesc.isNotEmpty() -> localizedDesc
+      else -> ""
+    }
+  }
+  val onBellClick = remember(prayer.type.displayName, prayer.notificationEnabled, onToggleNotification) {
+    { onToggleNotification(prayer.type.displayName, !prayer.notificationEnabled) }
+  }
 
   Card(
     modifier = Modifier.fillMaxWidth(),
     border = when {
-      isHighlighted -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-      isCurrent -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+      isHighlighted -> BorderStroke(2.2.dp, MaterialTheme.colorScheme.primary)
+      isCurrent -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
       else -> null
     },
     colors = CardDefaults.cardColors(containerColor = cardBg),
@@ -3672,29 +4498,38 @@ fun PrayerRowCard(
                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
               )
             }
+          } else if (prayer.isMakruhSoon) {
+            Surface(
+              shape = RoundedCornerShape(5.dp),
+              color = Color(0xFFEA580C),
+              modifier = Modifier.padding(start = 5.dp)
+            ) {
+              Text(
+                text = AppLanguageHelper.getString("makruh_soon_badge", appLanguage),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+              )
+            }
           }
-        }
-        val bottomText = when {
-          prayer.isMakruh -> AppLanguageHelper.getString("isha_makruh_desc", appLanguage)
-          isCurrent -> "${AppLanguageHelper.getString("current_prayer_prefix", appLanguage)}$localizedDesc"
-          isHighlighted -> localizedDesc
-          isPassed && localizedDesc.isNotEmpty() -> "${AppLanguageHelper.getString("passed_prefix", appLanguage)}$localizedDesc"
-          isPassed -> AppLanguageHelper.getString("passed_label", appLanguage)
-          localizedDesc.isNotEmpty() -> localizedDesc
-          else -> ""
         }
 
         if (bottomText.isNotEmpty()) {
-          Text(
+          AdaptiveMarqueeText(
             text = bottomText,
             style = MaterialTheme.typography.labelSmall,
-            color = if (isCurrent) MaterialTheme.colorScheme.primary else textColor.copy(alpha = if (isPassed) 0.6f else 0.65f),
-            fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-              .fillMaxWidth()
-              .basicMarquee(iterations = Int.MAX_VALUE)
+            color = when {
+              prayer.isMakruhSoon -> Color(0xFFEA580C)
+              prayer.isMakruh -> Color(0xFFD97706)
+              isCurrent -> MaterialTheme.colorScheme.primary
+              else -> textColor.copy(alpha = if (isPassed) 0.6f else 0.65f)
+            },
+            fontWeight = if (prayer.isMakruhSoon || isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.fillMaxWidth()
           )
         }
       }
@@ -3705,25 +4540,61 @@ fun PrayerRowCard(
         horizontalAlignment = Alignment.End
       ) {
         Text(
-          text = localizedTime.replace(" ", "\u00A0"),
+          text = localizedTime,
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
           color = textColor,
           maxLines = 1,
-          softWrap = false,
-          modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+          softWrap = false
         )
         if (!prayer.endTimeFormatted.isNullOrEmpty()) {
-          val localizedEndTime = AppLanguageHelper.localizeTime(prayer.endTimeFormatted, appLanguage)
+          val endStr = remember(prayer.endTimeFormatted, appLanguage) {
+            val localizedEndTime = AppLanguageHelper.localizeTime(prayer.endTimeFormatted, appLanguage)
+            "${AppLanguageHelper.getString("ends_at_label", appLanguage)} $localizedEndTime".replace(" ", "\u00A0")
+          }
           Text(
-            text = "${AppLanguageHelper.getString("ends_at_label", appLanguage)} $localizedEndTime".replace(" ", "\u00A0"),
+            text = endStr,
             style = MaterialTheme.typography.labelSmall,
             color = textColor.copy(alpha = if (isPassed) 0.55f else 0.75f),
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+            softWrap = false
+          )
+        }
+        if (!prayer.localMosqueTimeFormatted.isNullOrEmpty()) {
+          val localStr = remember(prayer.localMosqueTimeFormatted, appLanguage) {
+            val localizedLocalTime = AppLanguageHelper.localizeTime(prayer.localMosqueTimeFormatted, appLanguage)
+            "${AppLanguageHelper.getString("local_mosque_time_prefix", appLanguage)} $localizedLocalTime".replace(" ", "\u00A0")
+          }
+          Text(
+            text = localStr,
+            style = MaterialTheme.typography.labelSmall,
+            color = textColor.copy(alpha = if (isPassed) 0.55f else 0.75f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+          )
+        }
+        if (prayer.type == PrayerType.ISHA && !prayer.makruhTimeFormatted.isNullOrEmpty() && !isPassed) {
+          val isNearOrActive = prayer.isMakruhSoon || prayer.isMakruh
+          val makruhStr = remember(prayer.makruhTimeFormatted, appLanguage, isNearOrActive) {
+            val localizedMakruhTime = AppLanguageHelper.localizeTime(prayer.makruhTimeFormatted, appLanguage)
+            "${if (isNearOrActive) "⚠️ " else ""}${AppLanguageHelper.getString("makruh_time_label", appLanguage)} $localizedMakruhTime".replace(" ", "\u00A0")
+          }
+          Text(
+            text = makruhStr,
+            style = MaterialTheme.typography.labelSmall,
+            color = when {
+              prayer.isMakruhSoon -> Color(0xFFEA580C)
+              prayer.isMakruh -> Color(0xFFD97706)
+              else -> textColor.copy(alpha = 0.75f)
+            },
+            fontSize = 10.sp,
+            fontWeight = if (isNearOrActive) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
           )
         }
       }
@@ -3739,12 +4610,12 @@ fun PrayerRowCard(
           color = if (prayer.notificationEnabled) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
           } else {
-            if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0x24FFFFFF) else Color(0x12000000)
+            if (isDarkSurface) Color(0x24FFFFFF) else Color(0x12000000)
           },
           modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
-            .clickable { onToggleNotification(prayer.type.displayName, !prayer.notificationEnabled) }
+            .clickable(onClick = onBellClick)
             .testTag("prayer_notif_toggle_${prayer.type.name.lowercase()}")
         ) {
           Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -4108,6 +4979,7 @@ fun PrayerSideMenuContent(
   onDetectGps: () -> Unit,
   onOpenQibla: () -> Unit,
   onOpenMosqueFinder: () -> Unit = {},
+  onOpenLocalPrayers: () -> Unit = {},
   onOpenHijriCalendar: () -> Unit,
   onOpenImportantPrayers: () -> Unit,
   onOpenTheme: () -> Unit,
@@ -4322,6 +5194,37 @@ fun PrayerSideMenuContent(
           selected = false,
           onClick = onOpenMosqueFinder,
           modifier = Modifier.testTag("drawer_item_mosque_finder")
+        )
+      }
+
+      // Local Mosque Prayer Timings
+      item(key = "drawer_local_prayer_timings") {
+        NavigationDrawerItem(
+          icon = {
+            Icon(
+              painter = painterResource(id = R.drawable.ic_mosque),
+              contentDescription = "Local Prayer Timings",
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(22.dp)
+            )
+          },
+          label = {
+            Column {
+              Text(
+                text = AppLanguageHelper.getString("local_prayer_timings", lang),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+              )
+              Text(
+                text = AppLanguageHelper.getString("local_prayer_timings_sub", lang),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          },
+          selected = false,
+          onClick = onOpenLocalPrayers,
+          modifier = Modifier.testTag("drawer_item_local_prayers")
         )
       }
 
@@ -4812,6 +5715,7 @@ fun ThemeSelectionDialog(
 @Composable
 private fun AnimatedDateHeader(
   appLanguage: String,
+  hijriAdjustmentDays: Int = 2,
   onDateClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -4827,12 +5731,11 @@ private fun AnimatedDateHeader(
   }
 
   val todayDate = remember { Date() }
-  val adjustmentDays = remember { HijriDateHelper.getAdjustment(context) }
   val gregorianFormatted = remember(appLanguage, todayDate) {
     HijriDateHelper.formatGregorianDate(todayDate, appLanguage)
   }
-  val hijriFormatted = remember(appLanguage, todayDate, adjustmentDays) {
-    val h = HijriDateHelper.getHijriDate(todayDate, adjustmentDays)
+  val hijriFormatted = remember(appLanguage, todayDate, hijriAdjustmentDays) {
+    val h = HijriDateHelper.getHijriDate(todayDate, hijriAdjustmentDays)
     HijriDateHelper.formatHijriDate(h, appLanguage)
   }
 
@@ -4871,8 +5774,8 @@ private fun AnimatedDateHeader(
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-          text = if (isHijri) hijriFormatted else gregorianFormatted,
-          style = MaterialTheme.typography.bodySmall,
+          text = if (isHijri) hijriFormatted.removeSuffix(" AH") else gregorianFormatted,
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
           color = if (isHijri) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
           fontWeight = if (isHijri) FontWeight.SemiBold else FontWeight.Normal,
           maxLines = 1,

@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
 import com.example.util.AppLanguageHelper
 
 enum class PrayerType(
@@ -36,6 +37,7 @@ enum class PrayerType(
   }
 }
 
+@Immutable
 data class PrayerItem(
   val type: PrayerType,
   val timeFormatted: String, // e.g. "05:12 AM"
@@ -46,9 +48,15 @@ data class PrayerItem(
   val isCurrent: Boolean = false,
   val isNext: Boolean = false,
   val isMakruh: Boolean = false,
-  val notificationEnabled: Boolean = true
+  val isMakruhSoon: Boolean = false,
+  val makruhTimeFormatted: String? = null,
+  val makruhTimeMillis: Long? = null,
+  val notificationEnabled: Boolean = true,
+  val localMosqueTimeFormatted: String? = null,
+  val localMosqueEnabled: Boolean = false
 )
 
+@Immutable
 data class SolarTimes(
   val sunriseFormatted: String = "--:--",
   val sunsetFormatted: String = "--:--",
@@ -63,6 +71,7 @@ data class SolarTimes(
   val daylightRemainingFormatted: String = ""
 )
 
+@Immutable
 data class ForbiddenTimeItem(
   val name: String,
   val arabicName: String = "",
@@ -95,6 +104,7 @@ enum class RamadanDisplayMode(val id: String) {
   }
 }
 
+@Immutable
 data class RamadanTimingInfo(
   val isVisible: Boolean = false,
   val isDayBeforeRamadan: Boolean = false,

@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.alarm.PrayerAlarmScheduler
@@ -26,6 +27,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Immutable
 data class PrayerUiState(
   val prayers: List<PrayerItem> = emptyList(),
   val voluntaryPrayers: List<PrayerItem> = emptyList(),
@@ -61,9 +63,16 @@ data class PrayerUiState(
   val showBugReportDialog: Boolean = false,
   val showFeatureTipsDialog: Boolean = false,
   val showMosqueFinderDialog: Boolean = false,
+  val showLocalPrayerDialog: Boolean = false,
   val appLanguage: String = "en",
   val appTheme: String = "system",
-  val isDataSaverEnabled: Boolean = false
+  val isDataSaverEnabled: Boolean = false,
+  val notificationPriority: String = "high",
+  val hijriAdjustmentDays: Int = 2,
+  val isHijriAutoAdjustment: Boolean = true,
+  val showFirstLaunchSetup: Boolean = false,
+  val showSupportPopup: Boolean = false,
+  val showSettingsScreen: Boolean = false
 )
 
 class PrayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -74,11 +83,37 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       appLanguage = repository.getAppLanguage(),
       appTheme = repository.getAppTheme(),
       isDataSaverEnabled = repository.isDataSaverEnabled(),
+      notificationPriority = repository.getNotificationPriority(),
       isOnline = com.example.util.NetworkConnectivityMonitor.isOnlineNow(application),
-      previewRamadanMode = repository.isPreviewRamadanMode()
+      previewRamadanMode = repository.isPreviewRamadanMode(),
+      showFirstLaunchSetup = !repository.hasCompletedFirstLaunchSetup()
     )
   )
   val uiState: StateFlow<PrayerUiState> = _uiState.asStateFlow()
+
+  fun completeFirstLaunchSetup() {
+    repository.setFirstLaunchSetupCompleted(true)
+    _uiState.update { it.copy(showFirstLaunchSetup = false) }
+  }
+
+  fun dismissSupportPopupNotNow() {
+    repository.snoozeSupportPopup()
+    _uiState.update { it.copy(showSupportPopup = false) }
+  }
+
+  fun dismissSupportPopupNever() {
+    repository.disableSupportPopupForever()
+    _uiState.update { it.copy(showSupportPopup = false) }
+  }
+
+  fun supportPopupClicked() {
+    repository.snoozeSupportPopup()
+    _uiState.update { it.copy(showSupportPopup = false) }
+  }
+
+  fun openFirstLaunchSetup() {
+    _uiState.update { it.copy(showFirstLaunchSetup = true) }
+  }
 
   fun openTasbeeh() {
     _uiState.update { it.copy(showTasbeehDialog = true) }
@@ -94,6 +129,27 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
   fun closeMosqueFinder() {
     _uiState.update { it.copy(showMosqueFinderDialog = false) }
+  }
+
+  fun openSettings() {
+    _uiState.update { it.copy(showSettingsScreen = true) }
+  }
+
+  fun closeSettings() {
+    _uiState.update { it.copy(showSettingsScreen = false) }
+  }
+
+  fun openLocalPrayers() {
+    _uiState.update { it.copy(showLocalPrayerDialog = true) }
+  }
+
+  fun closeLocalPrayers() {
+    _uiState.update { it.copy(showLocalPrayerDialog = false) }
+  }
+
+  fun refreshLocalPrayers() {
+    localCacheDirty = true
+    currentEntity?.let { updatePrayerList(it) }
   }
 
   fun openQibla() {
@@ -185,15 +241,49 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   private var currentEntity: PrayerEntity? = null
   private var syncJob: Job? = null
 
+  private val todayDateFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+  private var cachedEnabledPrayers: Set<String>? = null
+  private var cachedEnabledForbidden: Set<String>? = null
+  private var cachedLocalTimes: Map<String, String?> = emptyMap()
+  private var cachedLocalEnabled: Map<String, Boolean> = emptyMap()
+  private var localCacheDirty: Boolean = true
+  private var cachedRamadanKey: String = ""
+  private var cachedRamadanMinute: Long = -1L
+  private var cachedIsRamadan: Boolean = false
+
   init {
     val savedCity = repository.getSelectedCity()
+    val initialHijriAdj = com.example.util.HijriDateHelper.getAdjustment(application)
+    val initialIsAuto = com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(application)
+    val shouldSupport = if (_uiState.value.showFirstLaunchSetup) {
+      false
+    } else {
+      repository.shouldShowSupportPopup()
+    }
+    if (shouldSupport) {
+      repository.recordSupportPopupShown()
+    }
     _uiState.update {
       it.copy(
         currentCity = savedCity,
         appLanguage = repository.getAppLanguage(),
         appTheme = repository.getAppTheme(),
-        previewRamadanMode = repository.isPreviewRamadanMode()
+        previewRamadanMode = repository.isPreviewRamadanMode(),
+        hijriAdjustmentDays = initialHijriAdj,
+        isHijriAutoAdjustment = initialIsAuto,
+        showSupportPopup = shouldSupport
       )
+    }
+
+    // Automatically sync live moon sighting adjustment for saved city
+    viewModelScope.launch {
+      val syncedAdj = com.example.util.HijriDateHelper.syncAutoAdjustment(application, savedCity.name, savedCity.country)
+      _uiState.update {
+        it.copy(
+          hijriAdjustmentDays = syncedAdj,
+          isHijriAutoAdjustment = com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(application)
+        )
+      }
     }
 
     // Observe Room database for today's prayer times
@@ -228,7 +318,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       while (true) {
         val city = _uiState.value.currentCity
         val cityTz = java.util.TimeZone.getTimeZone(city.timeZoneId)
-        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }.format(Date())
+        todayDateFormatter.timeZone = cityTz
+        val todayStr = todayDateFormatter.format(Date())
         val entity = currentEntity
         if (entity != null) {
           if (entity.date != todayStr && syncJob?.isActive != true) {
@@ -319,6 +410,18 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun setNotificationPriority(priority: String) {
+    repository.setNotificationPriority(priority)
+    _uiState.update { it.copy(notificationPriority = priority) }
+  }
+
+  fun refreshNotificationPriority() {
+    val saved = repository.getNotificationPriority()
+    if (_uiState.value.notificationPriority != saved) {
+      _uiState.update { it.copy(notificationPriority = saved) }
+    }
+  }
+
   fun triggerTestNotification(prayerName: String = "Maghrib") {
     repository.triggerImmediateTestNotification(prayerName)
     val msg = com.example.util.AppLanguageHelper.getString("test_notification_sent", _uiState.value.appLanguage)
@@ -335,10 +438,18 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     syncJob = viewModelScope.launch {
       _uiState.update { it.copy(isSyncing = true, currentCity = city) }
       try {
+        val isOnlineNow = com.example.util.NetworkConnectivityMonitor.isOnlineNow(getApplication())
+        _uiState.update { it.copy(isOnline = isOnlineNow) }
         val result = repository.syncPrayerTimes(city)
         currentEntity = result
         updatePrayerList(result)
-        if (fromInternetRestored || result.syncSource.contains("Online", ignoreCase = true)) {
+
+        // Only show "Internet connected / updated from cloud" banner if:
+        // 1. Device is ACTUALLY online right now (verified via NetworkConnectivityMonitor with validated capability)
+        // 2. AND this sync was triggered by an internet restoration event (fromInternetRestored)
+        // 3. AND the timings were actually fetched live from Cloud API in this sync!
+        val actuallyFetchedFromCloud = result.syncSource.contains("Cloud API") && isOnlineNow
+        if (fromInternetRestored && actuallyFetchedFromCloud) {
           val bannerMsg = com.example.util.AppLanguageHelper.getString("internet_restored_updated", _uiState.value.appLanguage)
           _uiState.update {
             it.copy(
@@ -350,9 +461,19 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             delay(4500)
             _uiState.update { it.copy(justUpdatedFromInternet = false) }
           }
+        } else {
+          // If not live cloud sync, ensure justUpdatedFromInternet remains false
+          _uiState.update { it.copy(justUpdatedFromInternet = false) }
         }
       } catch (_: Exception) {
         // Fallback handled internally
+        com.example.util.NetworkConnectivityMonitor.notifyOffline()
+        _uiState.update {
+          it.copy(
+            isOnline = false,
+            justUpdatedFromInternet = false
+          )
+        }
       } finally {
         _uiState.update { it.copy(isSyncing = false) }
       }
@@ -388,6 +509,25 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
   fun selectCity(city: CityLocation) {
     syncToday(city)
+    viewModelScope.launch {
+      val syncedAdj = com.example.util.HijriDateHelper.syncAutoAdjustment(getApplication(), city.name, city.country, force = true)
+      _uiState.update {
+        it.copy(
+          hijriAdjustmentDays = syncedAdj,
+          isHijriAutoAdjustment = com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(getApplication())
+        )
+      }
+    }
+  }
+
+  fun refreshHijriAdjustment() {
+    val context = getApplication<Application>()
+    _uiState.update {
+      it.copy(
+        hijriAdjustmentDays = com.example.util.HijriDateHelper.getAdjustment(context),
+        isHijriAutoAdjustment = com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(context)
+      )
+    }
   }
 
   fun hasRequestedInitialPermissions(): Boolean {
@@ -398,14 +538,24 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     repository.setInitialPermissionsRequested(requested)
   }
 
+  fun rescheduleAlarms() {
+    viewModelScope.launch {
+      PrayerAlarmScheduler.scheduleUpcomingAlarms(
+        context = getApplication(),
+        explicitEntity = currentEntity
+      )
+    }
+  }
+
   fun togglePrayerNotification(prayerName: String, enabled: Boolean) {
     repository.setPrayerNotificationEnabled(prayerName, enabled)
+    cachedEnabledPrayers = null
     currentEntity?.let { entity ->
       PrayerAlarmScheduler.scheduleAlarmsForToday(
         context = getApplication(),
         prayerEntity = entity,
-        enabledPrayers = repository.getEnabledPrayers(),
-        enabledForbidden = repository.getEnabledForbiddenTimes()
+        enabledPrayers = getEnabledPrayersCached(),
+        enabledForbidden = getEnabledForbiddenCached()
       )
       updatePrayerList(entity)
     }
@@ -413,15 +563,38 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
   fun toggleForbiddenNotification(forbiddenName: String, enabled: Boolean) {
     repository.setForbiddenTimeNotificationEnabled(forbiddenName, enabled)
+    cachedEnabledForbidden = null
     currentEntity?.let { entity ->
       PrayerAlarmScheduler.scheduleAlarmsForToday(
         context = getApplication(),
         prayerEntity = entity,
-        enabledPrayers = repository.getEnabledPrayers(),
-        enabledForbidden = repository.getEnabledForbiddenTimes()
+        enabledPrayers = getEnabledPrayersCached(),
+        enabledForbidden = getEnabledForbiddenCached()
       )
       updatePrayerList(entity)
     }
+  }
+
+  private fun getEnabledPrayersCached(): Set<String> {
+    return cachedEnabledPrayers ?: repository.getEnabledPrayers().also { cachedEnabledPrayers = it }
+  }
+
+  private fun getEnabledForbiddenCached(): Set<String> {
+    return cachedEnabledForbidden ?: repository.getEnabledForbiddenTimes().also { cachedEnabledForbidden = it }
+  }
+
+  private fun ensureLocalPrayerCache() {
+    if (!localCacheDirty) return
+    val app = getApplication<Application>()
+    val timesMap = HashMap<String, String?>(8)
+    val enabledMap = HashMap<String, Boolean>(8)
+    for (name in com.example.util.LocalPrayerManager.SUPPORTED_PRAYERS) {
+      timesMap[name] = com.example.util.LocalPrayerManager.getLocalTimeFormatted(app, name)
+      enabledMap[name] = com.example.util.LocalPrayerManager.isReminderEnabled(app, name)
+    }
+    cachedLocalTimes = timesMap
+    cachedLocalEnabled = enabledMap
+    localCacheDirty = false
   }
 
   fun triggerImmediateTestNotification() {
@@ -461,7 +634,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val endMillis: Long
   )
 
-  private  data class CachedDaySchedule(
+  private data class CachedDaySchedule(
     val entityKey: String,
     val obligatory: List<RawPrayerInfo>,
     val voluntary: List<RawPrayerInfo>,
@@ -483,7 +656,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val tahajjudTonightMillis: Long,
     val midnightEarlyMillis: Long,
     val midnightTonightMillis: Long,
-    val tomorrowFajrMillis: Long
+    val tomorrowFajrMillis: Long,
+    val ishaFormatted12h: String,
+    val fajrFormatted12h: String,
+    val midnightTonightFormatted: String,
+    val tahajjudEarlyFormatted: String
   )
 
   private var cachedDaySchedule: CachedDaySchedule? = null
@@ -491,9 +668,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   private fun getOrCreateCachedSchedule(entity: PrayerEntity): CachedDaySchedule {
     val city = _uiState.value.currentCity
     val cityTz = java.util.TimeZone.getTimeZone(city.timeZoneId)
-    val todayDateInCity = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-      timeZone = cityTz
-    }.format(Date())
+    todayDateFormatter.timeZone = cityTz
+    val todayDateInCity = todayDateFormatter.format(Date())
 
     val key = "${entity.date}_${entity.city}_${entity.country}_${entity.lastSyncedAt}_${city.timeZoneId}_$todayDateInCity"
     val existing = cachedDaySchedule
@@ -527,31 +703,45 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val midnightEarlyMorningMillis = yesterdayMaghribMillis + (nightDurationEarly / 2)
     val tahajjudEarlyMorningMillis = fajrMillis - (nightDurationEarly / 3)
 
+    val fajrFormatted12h = format12h(entity.fajr)
+    val ishaFormatted12h = format12h(entity.isha)
+    val midnightTonightFormatted = formatMillis12h(midnightTonightMillis)
+    val tahajjudEarlyFormatted = formatMillis12h(tahajjudEarlyMorningMillis)
+    val sunriseFormatted12h = format12h(entity.sunrise)
+    val dhuhrFormatted12h = format12h(entity.dhuhr)
+    val asrFormatted12h = format12h(entity.asr)
+    val maghribFormatted12h = format12h(entity.maghrib)
+    val sunsetTransitionFormatted = formatMillis12h(sunsetTransitionMillis)
+    val middayZenithFormatted = formatMillis12h(middayZenithMillis)
+    val duhaFormatted = format12h(voluntaryTimes.duha)
+    val ishraqFormatted = format12h(voluntaryTimes.ishraq)
+    val tahajjudTonightFormatted = format12h(voluntaryTimes.tahajjud)
+
     val rawObligatory = listOf(
-      RawPrayerInfo(PrayerType.FAJR, fajrMillis, sunriseMillis, format12h(entity.fajr), format12h(entity.sunrise)),
-      RawPrayerInfo(PrayerType.DHUHR, dhuhrMillis, asrMillis, format12h(entity.dhuhr), format12h(entity.asr)),
-      RawPrayerInfo(PrayerType.ASR, asrMillis, sunsetTransitionMillis, format12h(entity.asr), formatMillis12h(sunsetTransitionMillis)),
-      RawPrayerInfo(PrayerType.MAGHRIB, maghribMillis, ishaMillis, format12h(entity.maghrib), format12h(entity.isha)),
-      RawPrayerInfo(PrayerType.ISHA, ishaMillis, tomorrowFajrMillis, format12h(entity.isha), format12h(entity.fajr))
+      RawPrayerInfo(PrayerType.FAJR, fajrMillis, sunriseMillis, fajrFormatted12h, sunriseFormatted12h),
+      RawPrayerInfo(PrayerType.DHUHR, dhuhrMillis, asrMillis, dhuhrFormatted12h, asrFormatted12h),
+      RawPrayerInfo(PrayerType.ASR, asrMillis, sunsetTransitionMillis, asrFormatted12h, sunsetTransitionFormatted),
+      RawPrayerInfo(PrayerType.MAGHRIB, maghribMillis, ishaMillis, maghribFormatted12h, ishaFormatted12h),
+      RawPrayerInfo(PrayerType.ISHA, ishaMillis, tomorrowFajrMillis, ishaFormatted12h, fajrFormatted12h)
     )
 
     val rawVoluntary = listOf(
-      RawPrayerInfo(PrayerType.ISHRAQ, ishraqMillis, duhaMillis, format12h(voluntaryTimes.ishraq), format12h(voluntaryTimes.duha)),
-      RawPrayerInfo(PrayerType.DUHA, duhaMillis, middayZenithMillis, format12h(voluntaryTimes.duha), formatMillis12h(middayZenithMillis)),
-      RawPrayerInfo(PrayerType.TAHAJJUD, tahajjudTonightMillis, tomorrowFajrMillis, format12h(voluntaryTimes.tahajjud), formatMillis12h(tomorrowFajrMillis))
+      RawPrayerInfo(PrayerType.ISHRAQ, ishraqMillis, duhaMillis, ishraqFormatted, duhaFormatted),
+      RawPrayerInfo(PrayerType.DUHA, duhaMillis, middayZenithMillis, duhaFormatted, middayZenithFormatted),
+      RawPrayerInfo(PrayerType.TAHAJJUD, tahajjudTonightMillis, tomorrowFajrMillis, tahajjudTonightFormatted, fajrFormatted12h)
     )
 
     val fullTimeline = listOf(
-      RawPrayerInfo(PrayerType.TAHAJJUD, tahajjudEarlyMorningMillis, fajrMillis, formatMillis12h(tahajjudEarlyMorningMillis), format12h(entity.fajr)),
-      RawPrayerInfo(PrayerType.FAJR, fajrMillis, sunriseMillis, format12h(entity.fajr), format12h(entity.sunrise)),
-      RawPrayerInfo(PrayerType.ISHRAQ, ishraqMillis, duhaMillis, format12h(voluntaryTimes.ishraq), format12h(voluntaryTimes.duha)),
-      RawPrayerInfo(PrayerType.DUHA, duhaMillis, middayZenithMillis, format12h(voluntaryTimes.duha), formatMillis12h(middayZenithMillis)),
-      RawPrayerInfo(PrayerType.DHUHR, dhuhrMillis, asrMillis, format12h(entity.dhuhr), format12h(entity.asr)),
-      RawPrayerInfo(PrayerType.ASR, asrMillis, sunsetTransitionMillis, format12h(entity.asr), formatMillis12h(sunsetTransitionMillis)),
-      RawPrayerInfo(PrayerType.MAGHRIB, maghribMillis, ishaMillis, format12h(entity.maghrib), format12h(entity.isha)),
-      RawPrayerInfo(PrayerType.ISHA, ishaMillis, tomorrowFajrMillis, format12h(entity.isha), format12h(entity.fajr)),
-      RawPrayerInfo(PrayerType.TAHAJJUD, tahajjudTonightMillis, tomorrowFajrMillis, format12h(voluntaryTimes.tahajjud), formatMillis12h(tomorrowFajrMillis)),
-      RawPrayerInfo(PrayerType.FAJR, tomorrowFajrMillis, tomorrowFajrMillis + (sunriseMillis - fajrMillis), format12h(entity.fajr), format12h(entity.sunrise))
+      RawPrayerInfo(PrayerType.TAHAJJUD, tahajjudEarlyMorningMillis, fajrMillis, tahajjudEarlyFormatted, fajrFormatted12h),
+      RawPrayerInfo(PrayerType.FAJR, fajrMillis, sunriseMillis, fajrFormatted12h, sunriseFormatted12h),
+      RawPrayerInfo(PrayerType.ISHRAQ, ishraqMillis, duhaMillis, ishraqFormatted, duhaFormatted),
+      RawPrayerInfo(PrayerType.DUHA, duhaMillis, middayZenithMillis, duhaFormatted, middayZenithFormatted),
+      RawPrayerInfo(PrayerType.DHUHR, dhuhrMillis, asrMillis, dhuhrFormatted12h, asrFormatted12h),
+      RawPrayerInfo(PrayerType.ASR, asrMillis, sunsetTransitionMillis, asrFormatted12h, sunsetTransitionFormatted),
+      RawPrayerInfo(PrayerType.MAGHRIB, maghribMillis, ishaMillis, maghribFormatted12h, ishaFormatted12h),
+      RawPrayerInfo(PrayerType.ISHA, ishaMillis, tomorrowFajrMillis, ishaFormatted12h, fajrFormatted12h),
+      RawPrayerInfo(PrayerType.TAHAJJUD, tahajjudTonightMillis, tomorrowFajrMillis, tahajjudTonightFormatted, fajrFormatted12h),
+      RawPrayerInfo(PrayerType.FAJR, tomorrowFajrMillis, tomorrowFajrMillis + (sunriseMillis - fajrMillis), fajrFormatted12h, sunriseFormatted12h)
     )
 
     val dayDurationMillis = (maghribMillis - sunriseMillis).coerceAtLeast(0L)
@@ -560,11 +750,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val dayDurationStr = "${dayHours}h ${dayMins}m"
 
     val solar = SolarTimes(
-      sunriseFormatted = format12h(entity.sunrise),
-      sunsetFormatted = format12h(entity.maghrib),
+      sunriseFormatted = sunriseFormatted12h,
+      sunsetFormatted = maghribFormatted12h,
       sunriseMillis = sunriseMillis,
       sunsetMillis = maghribMillis,
-      solarNoonFormatted = format12h(entity.dhuhr),
+      solarNoonFormatted = dhuhrFormatted12h,
       solarNoonMillis = dhuhrMillis,
       dayDurationFormatted = dayDurationStr
     )
@@ -574,7 +764,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         name = "Sunrise Transition",
         arabicName = "شروق الشمس",
         bengaliName = "সূর্যোদয় বিরতি",
-        intervalFormatted = "${format12h(entity.sunrise)} - ${format12h(voluntaryTimes.ishraq)}",
+        intervalFormatted = "$sunriseFormatted12h - $ishraqFormatted",
         description = "From sunrise until the sun has risen above the horizon (~15 mins)",
         startMillis = sunriseMillis,
         endMillis = sunriseMillis + (15 * 60 * 1000L)
@@ -583,7 +773,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         name = "Midday Solar Zenith",
         arabicName = "استواء الشمس",
         bengaliName = "দ্বিপ্রহরের সূর্য চূড়া",
-        intervalFormatted = "${formatMillis12h(dhuhrMillis - 5 * 60 * 1000L)} - ${format12h(entity.dhuhr)}",
+        intervalFormatted = "$middayZenithFormatted - $dhuhrFormatted12h",
         description = "When the sun is at its exact zenith until it declines into Dhuhr (~5 mins)",
         startMillis = dhuhrMillis - (5 * 60 * 1000L),
         endMillis = dhuhrMillis
@@ -592,7 +782,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         name = "Sunset Transition",
         arabicName = "غروب الشمس",
         bengaliName = "সূর্যাস্ত বিরতি",
-        intervalFormatted = "${formatMillis12h(maghribMillis - 15 * 60 * 1000L)} - ${format12h(entity.maghrib)}",
+        intervalFormatted = "$sunsetTransitionFormatted - $maghribFormatted12h",
         description = "When the sun pales and sets into the horizon before Maghrib (~15 mins)",
         startMillis = maghribMillis - (15 * 60 * 1000L),
         endMillis = maghribMillis
@@ -623,7 +813,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       tahajjudTonightMillis = tahajjudTonightMillis,
       midnightEarlyMillis = midnightEarlyMorningMillis,
       midnightTonightMillis = midnightTonightMillis,
-      tomorrowFajrMillis = tomorrowFajrMillis
+      tomorrowFajrMillis = tomorrowFajrMillis,
+      ishaFormatted12h = ishaFormatted12h,
+      fajrFormatted12h = fajrFormatted12h,
+      midnightTonightFormatted = midnightTonightFormatted,
+      tahajjudEarlyFormatted = tahajjudEarlyFormatted
     )
     cachedDaySchedule = built
     return built
@@ -631,8 +825,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
   private fun updatePrayerList(entity: PrayerEntity) {
     val cached = getOrCreateCachedSchedule(entity)
-    val enabledSet = repository.getEnabledPrayers()
-    val enabledForbiddenSet = repository.getEnabledForbiddenTimes()
+    val enabledSet = getEnabledPrayersCached()
+    val enabledForbiddenSet = getEnabledForbiddenCached()
+    ensureLocalPrayerCache()
     val now = System.currentTimeMillis()
 
     // 1. Determine Current Prayer (among ALL obligatory and voluntary prayers)
@@ -644,7 +839,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       // If before early morning Tahajjud, it's still yesterday's Isha time ending at today's Fajr
       now < cached.tahajjudEarlyMillis -> {
         val yesterdayIshaMillis = cached.ishaMillis - (24 * 3600 * 1000L)
-        RawPrayerInfo(PrayerType.ISHA, yesterdayIshaMillis, cached.fajrMillis, format12h(entity.isha), format12h(entity.fajr))
+        RawPrayerInfo(PrayerType.ISHA, yesterdayIshaMillis, cached.fajrMillis, cached.ishaFormatted12h, cached.fajrFormatted12h)
       }
       // If currently in tonight's Tahajjud window (last third of night until tomorrow's Fajr)
       now in cached.tahajjudTonightMillis until cached.tomorrowFajrMillis -> {
@@ -652,7 +847,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       }
       // If currently in tonight's Isha window (from Isha start until Tahajjud starts at last third)
       now in cached.ishaMillis until cached.tahajjudTonightMillis -> {
-        RawPrayerInfo(PrayerType.ISHA, cached.ishaMillis, cached.tomorrowFajrMillis, format12h(entity.isha), format12h(entity.fajr))
+        RawPrayerInfo(PrayerType.ISHA, cached.ishaMillis, cached.tomorrowFajrMillis, cached.ishaFormatted12h, cached.fajrFormatted12h)
       }
       else -> {
         // Find if now is inside any prayer's active window [startMillis .. endMillis)
@@ -664,8 +859,16 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val isIshaMakruhNow = (now in cached.midnightEarlyMillis until cached.fajrMillis) ||
       (now in cached.midnightTonightMillis until cached.tomorrowFajrMillis)
 
+    // Makruh soon: when inside Isha window and within 45 minutes before Islamic midnight, or in test preview mode
+    val isIshaMakruhSoon = !isIshaMakruhNow && (
+      (now in cached.ishaMillis until cached.midnightTonightMillis && (cached.midnightTonightMillis - now) <= 45 * 60 * 1000L) ||
+      _uiState.value.isPreviewCloseMode
+    )
+
     val currentItem: PrayerItem? = currentRaw?.let { raw ->
-      val isMakruh = (raw.type == PrayerType.ISHA) && isIshaMakruhNow
+      val isIsha = raw.type == PrayerType.ISHA
+      val isMakruh = isIsha && isIshaMakruhNow
+      val isMakruhSoon = isIsha && isIshaMakruhSoon
       PrayerItem(
         type = raw.type,
         timeFormatted = raw.formatted12h,
@@ -676,6 +879,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         isCurrent = true,
         isNext = false,
         isMakruh = isMakruh,
+        isMakruhSoon = isMakruhSoon,
+        makruhTimeFormatted = if (isIsha) cached.midnightTonightFormatted else null,
+        makruhTimeMillis = if (isIsha) cached.midnightTonightMillis else null,
         notificationEnabled = enabledSet.contains(raw.type.displayName)
       )
     }
@@ -683,6 +889,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     // 2. Determine Next Upcoming Prayer (among ALL obligatory and voluntary prayers)
     val nextRaw: RawPrayerInfo? = cached.fullTimeline.firstOrNull { it.timeMillis > now }
     val nextItem: PrayerItem? = nextRaw?.let { raw ->
+      val isIsha = raw.type == PrayerType.ISHA
+      val isMakruh = isIsha && isIshaMakruhNow
+      val isMakruhSoon = isIsha && isIshaMakruhSoon
       PrayerItem(
         type = raw.type,
         timeFormatted = raw.formatted12h,
@@ -692,6 +901,10 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         isPassed = false,
         isCurrent = false,
         isNext = true,
+        isMakruh = isMakruh,
+        isMakruhSoon = isMakruhSoon,
+        makruhTimeFormatted = if (isIsha) cached.midnightTonightFormatted else null,
+        makruhTimeMillis = if (isIsha) cached.midnightTonightMillis else null,
         notificationEnabled = enabledSet.contains(raw.type.displayName)
       )
     }
@@ -730,7 +943,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         raw.type == PrayerType.ASR -> now >= cached.sunsetTransitionMillis // Asr ends at sunset transition!
         else -> now >= raw.endMillis
       }
-      val isMakruh = (raw.type == PrayerType.ISHA) && isIshaMakruhNow
+      val isIsha = raw.type == PrayerType.ISHA
+      val isMakruh = isIsha && isIshaMakruhNow
+      val isMakruhSoon = isIsha && isIshaMakruhSoon
+      val localTime = cachedLocalTimes[raw.type.displayName]
+      val localEnabled = cachedLocalEnabled[raw.type.displayName] ?: false
 
       PrayerItem(
         type = raw.type,
@@ -742,7 +959,12 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         isCurrent = isCurrent,
         isNext = isNext,
         isMakruh = isMakruh,
-        notificationEnabled = enabledSet.contains(raw.type.displayName)
+        isMakruhSoon = isMakruhSoon,
+        makruhTimeFormatted = if (isIsha) cached.midnightTonightFormatted else null,
+        makruhTimeMillis = if (isIsha) cached.midnightTonightMillis else null,
+        notificationEnabled = enabledSet.contains(raw.type.displayName),
+        localMosqueTimeFormatted = localTime,
+        localMosqueEnabled = localEnabled
       )
     }
 
@@ -751,8 +973,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       val isTahajjud = raw.type == PrayerType.TAHAJJUD
       val displayMillis = if (isTahajjud && now < cached.fajrMillis) cached.tahajjudEarlyMillis else raw.timeMillis
       val displayEndMillis = if (isTahajjud && now < cached.fajrMillis) cached.fajrMillis else raw.endMillis
-      val displayFormatted = if (isTahajjud && now < cached.fajrMillis) formatMillis12h(cached.tahajjudEarlyMillis) else raw.formatted12h
-      val displayEndFormatted = if (isTahajjud && now < cached.fajrMillis) format12h(entity.fajr) else raw.endFormatted12h
+      val displayFormatted = if (isTahajjud && now < cached.fajrMillis) cached.tahajjudEarlyFormatted else raw.formatted12h
+      val displayEndFormatted = if (isTahajjud && now < cached.fajrMillis) cached.fajrFormatted12h else raw.endFormatted12h
 
       val isCurrent = effectiveCurrentItem?.type == raw.type
       val isNext = nextItem?.type == raw.type
@@ -818,14 +1040,27 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       0f
     }
 
-    val liveSolarTimes = cached.solar.copy(
-      currentProgress = currentProgress,
-      isSunAboveHorizon = isSunAboveHorizon,
-      sunAltitudeAngleDegrees = approxSunAltitude,
-      daylightRemainingFormatted = daylightRemainingFormatted
-    )
-
     val current = _uiState.value
+    val prevSolar = current.solarTimes
+    // Throttle SolarTimes UI emissions to meaningful visual / minute transitions so 120Hz scrolling is never interrupted
+    val solarUnchanged = prevSolar.sunriseFormatted == cached.solar.sunriseFormatted &&
+      prevSolar.sunsetFormatted == cached.solar.sunsetFormatted &&
+      prevSolar.isSunAboveHorizon == isSunAboveHorizon &&
+      prevSolar.daylightRemainingFormatted == daylightRemainingFormatted &&
+      prevSolar.sunAltitudeAngleDegrees.toInt() == approxSunAltitude.toInt() &&
+      kotlin.math.abs(prevSolar.currentProgress - currentProgress) < 0.002f
+
+    val targetSolarTimes = if (solarUnchanged) {
+      prevSolar
+    } else {
+      cached.solar.copy(
+        currentProgress = currentProgress,
+        isSunAboveHorizon = isSunAboveHorizon,
+        sunAltitudeAngleDegrees = approxSunAltitude,
+        daylightRemainingFormatted = daylightRemainingFormatted
+      )
+    }
+
     val listsUnchanged = current.prayers == updatedObligatory &&
         current.voluntaryPrayers == updatedVoluntary &&
         current.forbiddenTimes == updatedForbidden &&
@@ -837,17 +1072,28 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         current.isCloseToNextPrayer == isCloseToNext &&
         current.lastSyncedFormatted == cached.lastSyncFormatted &&
         current.syncSource == entity.syncSource &&
-        current.solarTimes == liveSolarTimes
+        solarUnchanged
 
+    // Always drive live 1-second countdown via dedicated flow so PrayerScreen doesn't recompose every second
     _countdownText.value = countdownStr
 
-    val previousRamadanSeason = _uiState.value.isRamadanSeason
-    val isRamadan = com.example.util.RamadanHelper.isRamadanActive(
-      context = getApplication(),
-      prayerEntity = entity,
-      now = now,
-      forcePreview = _uiState.value.previewRamadanMode
-    )
+    val previousRamadanSeason = current.isRamadanSeason
+    val minuteBucket = now / 60_000L
+    val ramadanKey = "${entity.date}_${entity.lastSyncedAt}_${current.hijriAdjustmentDays}_${current.previewRamadanMode}"
+    val isRamadan = if (minuteBucket == cachedRamadanMinute && ramadanKey == cachedRamadanKey) {
+      cachedIsRamadan
+    } else {
+      com.example.util.RamadanHelper.isRamadanActive(
+        context = getApplication(),
+        prayerEntity = entity,
+        now = now,
+        forcePreview = current.previewRamadanMode
+      ).also {
+        cachedRamadanMinute = minuteBucket
+        cachedRamadanKey = ramadanKey
+        cachedIsRamadan = it
+      }
+    }
 
     if (previousRamadanSeason && !isRamadan) {
       checkAndPushEidMubarakOnDisappearance(entity, now)
@@ -858,18 +1104,23 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         context = getApplication(),
         prayerEntity = entity,
         now = now,
-        forcePreview = _uiState.value.previewRamadanMode,
+        forcePreview = current.previewRamadanMode,
         suhoorEnabled = repository.isSuhoorNotificationEnabled(),
         iftarEnabled = repository.isIftarNotificationEnabled()
       )
     } else null
+
+    val ramadanUnchanged = current.isRamadanSeason == isRamadan && current.ramadanTiming == ramadanTiming
+    if (listsUnchanged && ramadanUnchanged) {
+      return
+    }
 
     _uiState.update {
       if (!listsUnchanged) {
         it.copy(
           prayers = updatedObligatory,
           voluntaryPrayers = updatedVoluntary,
-          solarTimes = liveSolarTimes,
+          solarTimes = targetSolarTimes,
           forbiddenTimes = updatedForbidden,
           currentPrayer = effectiveCurrentItem,
           activeForbiddenTime = activeForbidden,
@@ -883,10 +1134,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         )
       } else {
         it.copy(
-          countdownText = countdownStr,
           isRamadanSeason = isRamadan,
           ramadanTiming = ramadanTiming,
-          solarTimes = liveSolarTimes
+          solarTimes = targetSolarTimes
         )
       }
     }

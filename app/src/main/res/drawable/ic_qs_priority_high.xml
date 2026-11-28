@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Mosque dome, body with arched doorway cutout, and twin minarets -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,3.8C10.4,5.4 7.8,7.3 7.8,10.2C7.8,11.1 8.1,11.8 8.6,12.3H5.6V21H18.4V12.3H15.4C15.9,11.8 16.2,11.1 16.2,10.2C16.2,7.3 13.6,5.4 12,3.8ZM10.2,21V16.4C10.2,15.2 11.0,14.4 12,14.4C13.0,14.4 13.8,15.2 13.8,16.4V21H10.2ZM2.5,21V10.5L3.4,7.8L4.3,10.5V21H2.5ZM19.7,21V10.5L20.6,7.8L21.5,10.5V21H19.7Z" />
+    <!-- High Priority: double radiating sound/alert waves above the dome -->
+    <path
+        android:pathData="M6.9,7.0A4.2,4.2 0 0,1 8.4,3.8M17.1,7.0A4.2,4.2 0 0,0 15.6,3.8M4.8,6.2A6.6,6.6 0 0,1 7.2,2.0M19.2,6.2A6.6,6.6 0 0,0 16.8,2.0"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+</vector>

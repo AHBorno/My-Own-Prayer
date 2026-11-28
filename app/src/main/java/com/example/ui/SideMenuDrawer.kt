@@ -109,6 +109,7 @@ fun SideMenuDrawerContent(
   val currentTheme = uiState.appTheme
   val configuration = LocalConfiguration.current
   val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+  val uriHandler = LocalUriHandler.current
 
   ModalDrawerSheet(
     modifier = modifier
@@ -405,7 +406,6 @@ fun SideMenuDrawerContent(
         DrawerActionItem(
           icon = Icons.Default.MenuBook,
           title = AppLanguageHelper.getString("important_prayers", lang),
-          subtitle = AppLanguageHelper.getString("important_prayers_sub", lang),
           onClick = onOpenImportantPrayers,
           testTag = "drawer_important_prayers_button"
         )
@@ -415,7 +415,6 @@ fun SideMenuDrawerContent(
         DrawerActionItem(
           icon = Icons.Default.CalendarMonth,
           title = AppLanguageHelper.getString("hijri_calendar", lang),
-          subtitle = AppLanguageHelper.getString("hijri_calendar_sub", lang),
           onClick = onOpenHijriCalendar,
           testTag = "drawer_hijri_calendar_button"
         )
@@ -425,7 +424,6 @@ fun SideMenuDrawerContent(
         DrawerActionItem(
           icon = Icons.Default.Explore,
           title = AppLanguageHelper.getString("qibla_compass", lang),
-          subtitle = "Accurate Kaaba direction",
           onClick = onOpenQibla,
           testTag = "drawer_qibla_button"
         )
@@ -437,7 +435,6 @@ fun SideMenuDrawerContent(
           iconTint = MaterialTheme.colorScheme.primary,
           iconBgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
           title = AppLanguageHelper.getString("mosque_finder", lang),
-          subtitle = AppLanguageHelper.getString("mosque_finder_sub", lang),
           onClick = onOpenMosqueFinder,
           testTag = "drawer_mosque_finder_button"
         )
@@ -447,7 +444,6 @@ fun SideMenuDrawerContent(
         DrawerActionItem(
           icon = Icons.Default.LocationOn,
           title = AppLanguageHelper.getString("select_city", lang),
-          subtitle = "${uiState.currentCity.name}, ${uiState.currentCity.country}",
           onClick = onOpenCityDialog,
           testTag = "drawer_city_button"
         )
@@ -456,16 +452,10 @@ fun SideMenuDrawerContent(
       item {
         val soundContext = LocalContext.current
         val isCustomSound = AlertSoundManager.isCustomSoundEnabled(soundContext)
-        val customSoundName = AlertSoundManager.getCustomSoundName(soundContext)
 
         DrawerActionItem(
           icon = Icons.Default.Audiotrack,
           title = AppLanguageHelper.getString("custom_alert_sound", lang),
-          subtitle = if (isCustomSound) {
-            "${customSoundName ?: "custom_alert.mp3"} • MP3"
-          } else {
-            AppLanguageHelper.getString("system_default_sound", lang)
-          },
           onClick = onOpenAlertSound,
           testTag = "drawer_alert_sound_button"
         )
@@ -474,14 +464,12 @@ fun SideMenuDrawerContent(
       item {
         val tasbeehContext = LocalContext.current
         val currentCount = com.example.util.TasbeehPreferences.getCount(tasbeehContext)
-        val currentDhikr = com.example.util.TasbeehPreferences.getCurrentDhikr(tasbeehContext)
 
         DrawerActionItem(
           iconPainter = painterResource(id = R.drawable.ic_tasbeeh),
           iconTint = MaterialTheme.colorScheme.primary,
           iconBgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
           title = AppLanguageHelper.getString("tasbeeh_counter", lang),
-          subtitle = "${currentDhikr.arabic} • $currentCount",
           badgeText = "$currentCount",
           onClick = onOpenTasbeeh,
           testTag = "drawer_tasbeeh_button"
@@ -492,7 +480,6 @@ fun SideMenuDrawerContent(
         DrawerActionItem(
           icon = Icons.Default.NotificationsActive,
           title = AppLanguageHelper.getString("test_notification", lang),
-          subtitle = "Preview sound & quote in $lang",
           onClick = onTestNotification,
           testTag = "drawer_test_notif_button"
         )
@@ -502,7 +489,6 @@ fun SideMenuDrawerContent(
         DrawerActionItem(
           icon = Icons.Default.SystemUpdate,
           title = AppLanguageHelper.getString("check_updates", lang),
-          subtitle = "v${com.example.BuildConfig.VERSION_NAME}",
           onClick = onCheckUpdates,
           testTag = "drawer_check_update_button"
         )
@@ -512,21 +498,18 @@ fun SideMenuDrawerContent(
         DrawerActionItem(
           icon = Icons.Default.BugReport,
           title = AppLanguageHelper.getString("report_bug", lang),
-          subtitle = AppLanguageHelper.getString("report_bug_sub", lang),
           onClick = onReportBug,
           testTag = "drawer_report_bug_button"
         )
       }
 
       item {
-        val uriHandler = LocalUriHandler.current
-        val supportUrl = "https://bhokto.com.bd/pay/thequransite"
+        val supportUrl = "https://www.supportkori.com/thequransite"
         DrawerActionItem(
           icon = Icons.Default.Favorite,
           iconTint = Color(0xFFE11D48),
           iconBgColor = Color(0xFFE11D48).copy(alpha = 0.12f),
           title = AppLanguageHelper.getString("support_my_works", lang),
-          subtitle = AppLanguageHelper.getString("support_my_works_sub", lang),
           onClick = {
             try {
               uriHandler.openUri(supportUrl)
@@ -556,7 +539,16 @@ fun SideMenuDrawerContent(
             text = "The Quran Site",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+              .clickable {
+                try {
+                  uriHandler.openUri("https://thequransite.dpdns.org/")
+                } catch (e: Exception) {
+                  android.util.Log.e("SideMenuDrawer", "Error opening quran site url", e)
+                }
+              }
+              .padding(vertical = 2.dp)
           )
           Text(
             text = "Battery-Optimized Offline Schedule",
@@ -673,7 +665,7 @@ private fun DrawerActionItem(
   iconTint: Color? = null,
   iconBgColor: Color? = null,
   title: String,
-  subtitle: String,
+  subtitle: String? = null,
   badgeText: String? = null,
   onClick: () -> Unit,
   testTag: String,
@@ -718,11 +710,13 @@ private fun DrawerActionItem(
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface
       )
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.labelSmall,
-        color = if (iconTint != null) iconTint else MaterialTheme.colorScheme.onSurfaceVariant
-      )
+      if (subtitle != null) {
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.labelSmall,
+          color = if (iconTint != null) iconTint else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
     }
     if (badgeText != null) {
       Surface(
