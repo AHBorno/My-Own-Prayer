@@ -80,7 +80,7 @@ object LocalPrayerManager {
       val calc = com.example.data.util.AstronomicalPrayerCalculator.calculate(
         lat = city.latitude,
         lng = city.longitude,
-        timezoneOffsetHours = (cityTz.rawOffset + cityTz.dstSavings) / 3600000.0,
+        timezoneOffsetHours = cityTz.getOffset(cal.timeInMillis) / 3600000.0,
         year = cal.get(java.util.Calendar.YEAR),
         month = cal.get(java.util.Calendar.MONTH) + 1,
         day = cal.get(java.util.Calendar.DAY_OF_MONTH),
@@ -151,6 +151,39 @@ object LocalPrayerManager {
 
   fun clearLocalTiming(context: Context, prayerName: String) {
     setLocalTiming(context, prayerName, null, false)
+  }
+
+  fun applySyncedLocalTimings(
+    context: Context,
+    timings: Map<String, String>,
+    enabledMap: Map<String, Boolean>,
+    lastUpdatedMillis: Long
+  ) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit().apply {
+      var anySet = false
+      for (prayer in SUPPORTED_PRAYERS) {
+        val key = prayer.lowercase(Locale.US)
+        val hhmm = timings[prayer]
+        if (!hhmm.isNullOrBlank()) {
+          putString("$KEY_PREFIX_TIME$key", hhmm)
+          putBoolean("$KEY_PREFIX_ENABLED$key", enabledMap[prayer] ?: true)
+          anySet = true
+        } else {
+          remove("$KEY_PREFIX_TIME$key")
+          putBoolean("$KEY_PREFIX_ENABLED$key", false)
+        }
+      }
+      if (anySet) {
+        val ts = if (lastUpdatedMillis > 0L) lastUpdatedMillis else System.currentTimeMillis()
+        putLong(KEY_LAST_UPDATED_TIME, ts)
+      } else {
+        remove(KEY_LAST_UPDATED_TIME)
+        remove(KEY_LAST_STALE_NOTIF_TIME)
+      }
+      apply()
+    }
+    updateWidgets(context)
   }
 
   fun getAllConfigs(context: Context): List<LocalPrayerConfig> {

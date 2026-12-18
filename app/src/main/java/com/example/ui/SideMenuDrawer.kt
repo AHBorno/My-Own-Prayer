@@ -289,6 +289,19 @@ fun SideMenuDrawerContent(
             )
           }
 
+          val (lightOriginModifier, triggerLightTheme) = rememberThemeButtonOriginAndTrigger(
+            themeMode = "light",
+            onThemeSelected = onSelectTheme
+          )
+          val (darkOriginModifier, triggerDarkTheme) = rememberThemeButtonOriginAndTrigger(
+            themeMode = "dark",
+            onThemeSelected = onSelectTheme
+          )
+          val (systemOriginModifier, triggerSystemTheme) = rememberThemeButtonOriginAndTrigger(
+            themeMode = "system",
+            onThemeSelected = onSelectTheme
+          )
+
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -297,22 +310,22 @@ fun SideMenuDrawerContent(
               title = AppLanguageHelper.getString("light_theme", lang),
               icon = Icons.Default.LightMode,
               isSelected = currentTheme == "light",
-              onClick = { onSelectTheme("light") },
-              modifier = Modifier.weight(1f).testTag("theme_light_button")
+              onClick = triggerLightTheme,
+              modifier = Modifier.weight(1f).then(lightOriginModifier).testTag("theme_light_button")
             )
             ThemeChip(
               title = AppLanguageHelper.getString("dark_theme", lang),
               icon = Icons.Default.DarkMode,
               isSelected = currentTheme == "dark",
-              onClick = { onSelectTheme("dark") },
-              modifier = Modifier.weight(1f).testTag("theme_dark_button")
+              onClick = triggerDarkTheme,
+              modifier = Modifier.weight(1f).then(darkOriginModifier).testTag("theme_dark_button")
             )
             ThemeChip(
               title = AppLanguageHelper.getString("system_theme", lang),
               icon = Icons.Default.SettingsBrightness,
               isSelected = currentTheme == "system",
-              onClick = { onSelectTheme("system") },
-              modifier = Modifier.weight(1f).testTag("theme_system_button")
+              onClick = triggerSystemTheme,
+              modifier = Modifier.weight(1f).then(systemOriginModifier).testTag("theme_system_button")
             )
           }
         }

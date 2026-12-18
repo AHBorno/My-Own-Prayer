@@ -8,16 +8,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 
+import android.content.res.Configuration
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -94,6 +102,14 @@ fun LocalPrayerTimingsDialog(
     map
   }
 
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+  val maxDialogHeight = if (isLandscape) {
+    (configuration.screenHeightDp.dp - 28.dp).coerceIn(280.dp, 420.dp)
+  } else {
+    (configuration.screenHeightDp.dp - 96.dp).coerceIn(400.dp, 720.dp)
+  }
+
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -103,14 +119,17 @@ fun LocalPrayerTimingsDialog(
       color = MaterialTheme.colorScheme.surface,
       tonalElevation = 6.dp,
       modifier = Modifier
-        .fillMaxWidth(0.94f)
-        .padding(vertical = 20.dp)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(horizontal = 12.dp, vertical = if (isLandscape) 8.dp else 16.dp)
+        .fillMaxWidth(if (isLandscape) 0.90f else 1f)
+        .widthIn(max = if (isLandscape) 640.dp else 500.dp)
+        .heightIn(max = maxDialogHeight)
         .testTag("dialog_local_prayer_timings")
     ) {
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(20.dp)
+          .padding(if (isLandscape) 16.dp else 20.dp)
       ) {
         // Dialog Header
         Row(
@@ -146,14 +165,14 @@ fun LocalPrayerTimingsDialog(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(12.dp))
               )
               Text(
                 text = AppLanguageHelper.getString("local_prayer_timings_sub", appLanguage),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(12.dp))
               )
             }
           }
@@ -431,7 +450,7 @@ fun LocalPrayerTimingsDialog(
                     color = if (isMaghribGapShort) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(12.dp))
                   )
                 }
 
@@ -485,7 +504,7 @@ fun LocalPrayerTimingsDialog(
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary,
               maxLines = 1,
-              modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+              modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(12.dp))
             )
           }
 
@@ -512,7 +531,7 @@ fun LocalPrayerTimingsDialog(
               text = AppLanguageHelper.getString("done_btn", appLanguage),
               fontWeight = FontWeight.Bold,
               maxLines = 1,
-              modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+              modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(12.dp))
             )
           }
         }

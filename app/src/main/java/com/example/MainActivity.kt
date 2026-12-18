@@ -19,15 +19,18 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.PrayerScreen
 import com.example.ui.PrayerViewModel
+import com.example.ui.ThemeRevealHost
 import com.example.ui.theme.MyApplicationTheme
 import com.example.update.AppUpdateManager
 import com.example.util.AlertSoundManager
+import com.example.util.FeatureLaunchIntentHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
   private val viewModel: PrayerViewModel by viewModels()
+  private var startedWithFeatureIntent: Boolean = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -35,8 +38,12 @@ class MainActivity : ComponentActivity() {
     enableHighRefreshRate()
     enableEdgeToEdge()
 
-    // Handle launch intent from widget or notification once outside Compose
-    handleFeatureIntent(intent, viewModel)
+    // Handle launch intent from widget or notification strictly once on fresh creation
+    handleFeatureIntent(
+      intent = intent,
+      viewModel = viewModel,
+      isSavedInstanceStateRestored = savedInstanceState != null
+    )
 
     // Automatically clean up previously downloaded update APKs to reclaim disk space
     CoroutineScope(Dispatchers.IO).launch {
@@ -61,7 +68,7 @@ class MainActivity : ComponentActivity() {
           ),
           navigationBarStyle = SystemBarStyle.auto(
             lightScrim = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF),
-            darkScrim = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b),
+            darkScrim = android.graphics.Color.TRANSPARENT,
             detectDarkMode = { isDark }
           )
         )
@@ -71,9 +78,14 @@ class MainActivity : ComponentActivity() {
         onDispose {}
       }
 
-      MyApplicationTheme(darkTheme = isDark) {
-        Surface(modifier = Modifier.fillMaxSize()) {
-          PrayerScreen(viewModel = viewModel)
+      ThemeRevealHost(
+        currentTheme = uiState.appTheme,
+        modifier = Modifier.fillMaxSize()
+      ) {
+        MyApplicationTheme(darkTheme = isDark) {
+          Surface(modifier = Modifier.fillMaxSize()) {
+            PrayerScreen(viewModel = viewModel)
+          }
         }
       }
     }
@@ -81,34 +93,85 @@ class MainActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    setIntent(intent)
     AlertSoundManager.stopSound()
-    handleFeatureIntent(intent, viewModel)
+    if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+      startedWithFeatureIntent = false
+    }
+    handleFeatureIntent(
+      intent = intent,
+      viewModel = viewModel,
+      isSavedInstanceStateRestored = false
+    )
   }
 
-  private fun handleFeatureIntent(intent: Intent?, viewModel: PrayerViewModel) {
+  override fun finish() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+      isTaskRoot &&
+      startedWithFeatureIntent &&
+      !isChangingConfigurations
+    ) {
+      startedWithFeatureIntent = false
+      finishAndRemoveTask()
+    } else {
+      super.finish()
+    }
+  }
+
+  private fun handleFeatureIntent(
+    intent: Intent?,
+    viewModel: PrayerViewModel,
+    isSavedInstanceStateRestored: Boolean
+  ) {
     if (intent == null) return
-    val source = intent.getStringExtra("SOURCE")
-    val featureKey = intent.getStringExtra("FEATURE_KEY")
-    val openLocalPrayers = intent.getBooleanExtra("OPEN_LOCAL_PRAYERS", false)
+    val hasPayload = FeatureLaunchIntentHelper.hasFeaturePayload(intent)
+    if (!hasPayload) {
+      setIntent(intent)
+      return
+    }
 
-    if (source == null && featureKey == null && !openLocalPrayers) return
+    val eventId = intent.getStringExtra(FeatureLaunchIntentHelper.EXTRA_EVENT_ID)
+    val shouldProcess = FeatureLaunchIntentHelper.shouldProcessFeatureIntent(
+      isSavedInstanceStateRestored = isSavedInstanceStateRestored,
+      flags = intent.flags,
+      action = intent.action,
+      categories = intent.categories,
+      hasFeaturePayload = true,
+      eventId = eventId,
+      isEventConsumed = { id -> FeatureLaunchIntentHelper.isEventConsumed(applicationContext, id) }
+    )
 
-    // CRITICAL: Consume and clear intent extras immediately so that
-    // subsequent Activity restores, configuration changes, or recompositions
-    // NEVER re-trigger one-shot feature intents or cause infinite dialog loops!
-    intent.removeExtra("SOURCE")
-    intent.removeExtra("FEATURE_KEY")
-    intent.removeExtra("OPEN_LOCAL_PRAYERS")
+    if (!shouldProcess) {
+      FeatureLaunchIntentHelper.clearFeatureExtras(intent)
+      setIntent(FeatureLaunchIntentHelper.createCleanLauncherIntent(this))
+      return
+    }
 
-    if (openLocalPrayers || source == "LOCAL_PRAYER_NOTIFICATION" || featureKey == "LOCAL_PRAYERS") {
+    if (intent.action != Intent.ACTION_MAIN) {
+      startedWithFeatureIntent = true
+    }
+    if (!eventId.isNullOrBlank()) {
+      FeatureLaunchIntentHelper.markEventConsumed(applicationContext, eventId)
+    }
+
+    val source = intent.getStringExtra(FeatureLaunchIntentHelper.EXTRA_SOURCE)
+    val featureKey = intent.getStringExtra(FeatureLaunchIntentHelper.EXTRA_FEATURE_KEY)
+    val openLocalPrayers = intent.getBooleanExtra(FeatureLaunchIntentHelper.EXTRA_OPEN_LOCAL_PRAYERS, false)
+    val showUpdateDialog = intent.getBooleanExtra(FeatureLaunchIntentHelper.EXTRA_SHOW_UPDATE_DIALOG, false)
+
+    // Strip all feature extras and replace stored Activity intent with a clean launcher intent
+    FeatureLaunchIntentHelper.clearFeatureExtras(intent)
+    setIntent(FeatureLaunchIntentHelper.createCleanLauncherIntent(this))
+
+    if (showUpdateDialog) {
+      viewModel.openUpdateDialogFromNotification()
+    } else if (openLocalPrayers || source == "LOCAL_PRAYER_NOTIFICATION" || featureKey == "LOCAL_PRAYERS") {
       viewModel.openLocalPrayers()
     } else if (source == "TASBEEH" || featureKey == "TASBEEH") {
       viewModel.openTasbeeh()
     } else if (source == "FEATURE_TIP" || featureKey != null) {
       when (featureKey) {
         "QIBLA" -> viewModel.openQibla()
-        "HIJRI" -> viewModel.openHijri()
+        "HIJRI", "HIJRI_PRAYER_LOOKUP" -> viewModel.openHijri()
         "IMPORTANT_PRAYERS" -> viewModel.openImportantPrayers()
         "CUSTOM_SOUND" -> viewModel.openCustomSound()
         "LANGUAGES" -> viewModel.openLanguage()
@@ -116,6 +179,7 @@ class MainActivity : ComponentActivity() {
         "DATA_SAVER" -> viewModel.openSettings()
         "NOTIFICATION_PRIORITY" -> viewModel.openSettings()
         "TASBEEH" -> viewModel.openTasbeeh()
+        "CLOUD_SYNC" -> viewModel.openCloudSync()
         "SUPPORT_WORKS" -> {
           try {
             val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.supportkori.com/thequransite")).apply {
@@ -132,6 +196,14 @@ class MainActivity : ComponentActivity() {
     super.onResume()
     // Resume any pending install if user was prompted for unknown sources permission
     AppUpdateManager.resumePendingInstallIfAny(this)
+    viewModel.onAppForeground()
+  }
+
+  override fun onStop() {
+    super.onStop()
+    if (!isChangingConfigurations) {
+      viewModel.onAppBackground()
+    }
   }
 
   /**

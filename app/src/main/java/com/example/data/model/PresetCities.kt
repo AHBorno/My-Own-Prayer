@@ -550,4 +550,223 @@ object PresetCities {
     CityLocation("Suva", "Fiji", -18.1248, 178.4501, "Pacific/Fiji"),
     CityLocation("Port Moresby", "Papua New Guinea", -9.4438, 147.1803, "Pacific/Port_Moresby")
   )
+
+  private val COUNTRY_ALIASES = mapOf(
+    "usa" to "united states",
+    "us" to "united states",
+    "united states of america" to "united states",
+    "uk" to "united kingdom",
+    "great britain" to "united kingdom",
+    "england" to "united kingdom",
+    "scotland" to "united kingdom",
+    "wales" to "united kingdom",
+    "uae" to "united arab emirates",
+    "turkiye" to "turkey",
+    "republic of turkey" to "turkey",
+    "kingdom of saudi arabia" to "saudi arabia",
+    "ksa" to "saudi arabia",
+    "peoples republic of bangladesh" to "bangladesh",
+    "islamic republic of pakistan" to "pakistan",
+    "state of palestine" to "palestine",
+    "palestinian territories" to "palestine",
+    "russian federation" to "russia",
+    "bosnia and herzegovina" to "bosnia herzegovina",
+    "cote d ivoire" to "ivory coast",
+    "democratic republic of the congo" to "dr congo",
+    "republic of korea" to "south korea"
+  )
+
+  private val CITY_ALIASES = mapOf(
+    "dacca" to "dhaka",
+    "dhaka city" to "dhaka",
+    "chattogram" to "chittagong",
+    "cumilla" to "comilla",
+    "barishal" to "barisal",
+    "bogura" to "bogra",
+    "jashore" to "jessore",
+    "mecca" to "makkah",
+    "makkah al mukarramah" to "makkah",
+    "medina" to "madinah",
+    "al madinah" to "madinah",
+    "madinah al munawwarah" to "madinah",
+    "calcutta" to "kolkata",
+    "bombay" to "mumbai",
+    "bangalore" to "bengaluru",
+    "madras" to "chennai",
+    "delhi" to "new delhi",
+    "sanaa" to "sana'a",
+    "washington" to "washington d c",
+    "washington dc" to "washington d c",
+    "washington d c" to "washington d c",
+    "st petersburg" to "saint petersburg",
+    "kiev" to "kyiv",
+    "khartoum north" to "khartoum",
+    "greater london" to "london",
+    "city of london" to "london",
+    "new york city" to "new york",
+    "nyc" to "new york",
+    "manhattan" to "new york",
+    "brooklyn" to "new york",
+    "queens" to "new york",
+    "bronx" to "new york",
+    "staten island" to "new york",
+    "solo" to "surakarta solo"
+  )
+
+  private val ADMINISTRATIVE_SUFFIXES = listOf(
+    "metropolitan region", "metropolitan area", "metropolitan", "municipality",
+    "governorate", "autonomous region", "special region", "federal territory",
+    "district", "division", "province", "prefecture", "canton", "county",
+    "parish", "borough", "region", "state", "oblast", "wilayah", "zila",
+    "zilla", "upazila", "thana", "city", "metro", "area", "greater"
+  )
+
+  private fun stripDiacritics(input: String): String {
+    val normalized = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD)
+    return normalized.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+  }
+
+  private fun normalizeToken(raw: String): String {
+    return stripDiacritics(raw)
+      .lowercase(java.util.Locale.US)
+      .replace("&", " and ")
+      .replace(Regex("[^a-z0-9]+"), " ")
+      .trim()
+  }
+
+  private fun normalizeCountry(raw: String): String {
+    val token = normalizeToken(raw)
+    return COUNTRY_ALIASES[token] ?: token
+  }
+
+  private fun normalizeCityToken(raw: String, stripAdmin: Boolean = false): String {
+    var token = normalizeToken(raw)
+    if (stripAdmin) {
+      for (suffix in ADMINISTRATIVE_SUFFIXES) {
+        if (token.startsWith("$suffix ")) {
+          token = token.removePrefix("$suffix ").trim()
+        }
+        if (token.endsWith(" $suffix")) {
+          token = token.removeSuffix(" $suffix").trim()
+        }
+      }
+    }
+    return CITY_ALIASES[token] ?: token
+  }
+
+  private fun isValidCoords(lat: Double, lng: Double): Boolean {
+    return lat.isFinite() && lng.isFinite() && (lat != 0.0 || lng != 0.0) &&
+      lat in -90.0..90.0 && lng in -180.0..180.0
+  }
+
+  fun distanceKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+    val r = 6371.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLng = Math.toRadians(lng2 - lng1)
+    val a = kotlin.math.sin(dLat / 2.0) * kotlin.math.sin(dLat / 2.0) +
+      kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+      kotlin.math.sin(dLng / 2.0) * kotlin.math.sin(dLng / 2.0)
+    val c = 2.0 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1.0 - a))
+    return r * c
+  }
+
+  private fun matchPresetByNameAndCountry(
+    candidateCityToken: String,
+    normalizedCountry: String,
+    lat: Double,
+    lng: Double,
+    maxDistanceKmIfAmbiguous: Double = 150.0
+  ): CityLocation? {
+    if (candidateCityToken.isBlank()) return null
+    val exactMatches = ALL_CITIES.filter { preset ->
+      normalizeCityToken(preset.name, stripAdmin = false) == candidateCityToken ||
+        normalizeCityToken(preset.name, stripAdmin = true) == candidateCityToken
+    }
+    if (exactMatches.isEmpty()) return null
+
+    if (normalizedCountry.isNotBlank() &&
+      normalizedCountry != "gps" &&
+      normalizedCountry != "current country"
+    ) {
+      val countryMatches = exactMatches.filter { preset ->
+        val pCountry = normalizeCountry(preset.country)
+        pCountry == normalizedCountry ||
+          pCountry.contains(normalizedCountry) ||
+          normalizedCountry.contains(pCountry)
+      }
+      if (countryMatches.size == 1) return countryMatches[0]
+      if (countryMatches.size > 1 && isValidCoords(lat, lng)) {
+        return countryMatches.minByOrNull { distanceKm(lat, lng, it.latitude, it.longitude) }
+      }
+    }
+
+    if (exactMatches.size == 1) {
+      val only = exactMatches[0]
+      // If coordinates are valid and absurdly far (> 1000 km), don't blindly override a namesake town
+      if (!isValidCoords(lat, lng) || distanceKm(lat, lng, only.latitude, only.longitude) <= 1000.0) {
+        return only
+      }
+      return null
+    }
+
+    if (isValidCoords(lat, lng)) {
+      val nearest = exactMatches.minByOrNull { distanceKm(lat, lng, it.latitude, it.longitude) }
+      if (nearest != null && distanceKm(lat, lng, nearest.latitude, nearest.longitude) <= maxDistanceKmIfAmbiguous) {
+        return nearest
+      }
+    }
+    return null
+  }
+
+  /**
+   * Canonicalizes any GPS-detected or saved [CityLocation] against [ALL_CITIES] so that
+   * selecting a city manually and auto-detecting the same city/neighborhood via GPS
+   * always produce the exact same coordinates, country, and IANA timezone across devices.
+   */
+  fun canonicalize(
+    city: CityLocation,
+    subAdminAreaHint: String? = null,
+    adminAreaHint: String? = null
+  ): CityLocation {
+    val normCountry = normalizeCountry(city.country)
+    val normName = normalizeCityToken(city.name, stripAdmin = true)
+
+    // 1. Direct match by city name (handles distinct preset cities like Gazipur/Narayanganj first)
+    matchPresetByNameAndCountry(normName, normCountry, city.latitude, city.longitude)?.let {
+      return it
+    }
+
+    // 2. Match via subAdminArea / adminArea (e.g., Mirpur / Dhanmondi / Gulshan inside Dhaka District)
+    val hints = listOfNotNull(subAdminAreaHint, adminAreaHint)
+    for (hint in hints) {
+      val hintToken = normalizeCityToken(hint, stripAdmin = true)
+      val matched = matchPresetByNameAndCountry(hintToken, normCountry, city.latitude, city.longitude)
+      if (matched != null && isValidCoords(city.latitude, city.longitude)) {
+        val distKm = distanceKm(city.latitude, city.longitude, matched.latitude, matched.longitude)
+        if (distKm <= 45.0) {
+          return matched
+        }
+      }
+    }
+
+    // 3. Fallback when Geocoder only gave a generic coordinate placeholder
+    val isPlaceholder = city.name.startsWith("Lat:", ignoreCase = true) ||
+      city.name.equals("Detected Location", ignoreCase = true) ||
+      city.name.equals("Current City", ignoreCase = true)
+    if (isPlaceholder && isValidCoords(city.latitude, city.longitude)) {
+      val nearest = ALL_CITIES.minByOrNull { distanceKm(city.latitude, city.longitude, it.latitude, it.longitude) }
+      if (nearest != null && distanceKm(city.latitude, city.longitude, nearest.latitude, nearest.longitude) <= 25.0) {
+        return nearest
+      }
+    }
+
+    // 4. Normalize known country aliases even for rural/unlisted towns so calculation methods match
+    val canonicalCountry = ALL_CITIES.firstOrNull { normalizeCountry(it.country) == normCountry }?.country
+      ?: city.country
+    return if (canonicalCountry != city.country) {
+      city.copy(country = canonicalCountry)
+    } else {
+      city
+    }
+  }
 }

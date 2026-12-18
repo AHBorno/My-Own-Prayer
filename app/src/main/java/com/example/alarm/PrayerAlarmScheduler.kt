@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -26,12 +28,28 @@ import java.util.TimeZone
 
 object PrayerAlarmScheduler {
   private const val TAG = "PrayerAlarmScheduler"
+  const val CATCH_UP_GRACE_MILLIS = 30 * 60 * 1000L
+  private val scheduleMutex = Mutex()
+
+  fun shouldCatchUpMissedNotification(
+    nowMillis: Long,
+    startMillis: Long,
+    endMillis: Long,
+    alreadyNotified: Boolean,
+    allowCatchUp: Boolean
+  ): Boolean {
+    if (!allowCatchUp || alreadyNotified) return false
+    return nowMillis in startMillis..(startMillis + CATCH_UP_GRACE_MILLIS) && nowMillis < endMillis
+  }
 
   const val ACTION_PRAYER_ALARM = "com.example.ACTION_PRAYER_ALARM"
   const val ACTION_TEST_ALARM = "com.example.ACTION_TEST_ALARM"
   const val ACTION_RAMADAN_ALARM = "com.example.ACTION_RAMADAN_ALARM"
   const val ACTION_LOCAL_PRAYER_ALARM = "com.example.ACTION_LOCAL_PRAYER_ALARM"
   const val ACTION_DAILY_ROLLOVER_ALARM = "com.example.ACTION_DAILY_ROLLOVER_ALARM"
+  const val ACTION_AUTO_DISMISS_NOTIFICATION = "com.example.ACTION_AUTO_DISMISS_NOTIFICATION"
+  const val ACTION_DELIVER_QUEUED_UPDATE_ALARM = "com.example.ACTION_DELIVER_QUEUED_UPDATE_ALARM"
+  const val ACTION_CRESCENT_SYNC_ALARM = "com.example.ACTION_CRESCENT_SYNC_ALARM"
 
   const val EXTRA_PRAYER_NAME = "EXTRA_PRAYER_NAME"
   const val EXTRA_PRAYER_TIME = "EXTRA_PRAYER_TIME"
@@ -40,6 +58,8 @@ object PrayerAlarmScheduler {
   const val EXTRA_RAMADAN_EVENT = "EXTRA_RAMADAN_EVENT"
   const val EXTRA_IS_LOCAL_PRAYER = "EXTRA_IS_LOCAL_PRAYER"
   const val EXTRA_LOCAL_REMINDER_MINUTES = "EXTRA_LOCAL_REMINDER_MINUTES"
+  const val EXTRA_END_TIME_MILLIS = "EXTRA_END_TIME_MILLIS"
+  const val EXTRA_AUTO_DISMISS_TOKEN = "EXTRA_AUTO_DISMISS_TOKEN"
 
   // Base request codes for each prayer
   const val REQUEST_CODE_FAJR = 101
@@ -58,7 +78,11 @@ object PrayerAlarmScheduler {
   const val REQUEST_CODE_IFTAR_SOON = 303
   const val REQUEST_CODE_IFTAR_EXACT = 304
   const val REQUEST_CODE_EID_MUBARAK = 305
+  const val REQUEST_CODE_EID_AL_ADHA = 306
   const val REQUEST_CODE_MIDNIGHT_ROLLOVER = 400
+  const val REQUEST_CODE_AUTO_DISMISS = 450
+  const val REQUEST_CODE_QUEUED_UPDATE = 460
+  const val REQUEST_CODE_CRESCENT_SYNC = 470
   const val REQUEST_CODE_FEATURE_TIP = 500
   const val REQUEST_CODE_LOCAL_FAJR = 601
   const val REQUEST_CODE_LOCAL_DHUHR = 602
@@ -68,6 +92,7 @@ object PrayerAlarmScheduler {
   const val REQUEST_CODE_TEST = 999
 
   const val EVENT_EID_MUBARAK = "EID_MUBARAK"
+  const val EVENT_EID_AL_ADHA = "EID_AL_ADHA"
 
   data class PrayerScheduleDefinition(
     val name: String,
@@ -138,33 +163,41 @@ object PrayerAlarmScheduler {
     explicitEntity: PrayerEntity? = null,
     allowRecentCatchUp: Boolean = false
   ) = withContext(Dispatchers.IO + NonCancellable) {
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return@withContext
-    val repo = com.example.repository.PrayerRepository(context)
-    val city = repo.getSelectedCity()
-    val cityTz = TimeZone.getTimeZone(city.timeZoneId)
-    val now = System.currentTimeMillis()
+    scheduleMutex.withLock {
+      val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return@withLock
+      val repo = com.example.repository.PrayerRepository(context)
+      val city = repo.getSelectedCity()
+      val cityTz = TimeZone.getTimeZone(city.timeZoneId)
+      val now = System.currentTimeMillis()
 
-    val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-      timeZone = cityTz
-    }
-    val todayDateStr = dateFormat.format(Date(now))
+      val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+        timeZone = cityTz
+      }
+      val todayDateStr = dateFormat.format(Date(now))
 
-    val tomorrowCal = Calendar.getInstance(cityTz).apply {
-      timeInMillis = now
-      add(Calendar.DAY_OF_YEAR, 1)
-    }
-    val tomorrowDateStr = dateFormat.format(tomorrowCal.time)
+      val tomorrowCal = Calendar.getInstance(cityTz).apply {
+        timeInMillis = now
+        add(Calendar.DAY_OF_YEAR, 1)
+      }
+      val tomorrowDateStr = dateFormat.format(tomorrowCal.time)
 
-    val todayEntity = if (explicitEntity != null && explicitEntity.date == todayDateStr) {
-      explicitEntity
-    } else {
-      getOrComputePrayerEntity(context, todayDateStr, city)
-    }
+      val dayAfterTomorrowCal = Calendar.getInstance(cityTz).apply {
+        timeInMillis = now
+        add(Calendar.DAY_OF_YEAR, 2)
+      }
+      val dayAfterTomorrowDateStr = dateFormat.format(dayAfterTomorrowCal.time)
 
-    val tomorrowEntity = getOrComputePrayerEntity(context, tomorrowDateStr, city)
+      val todayEntity = if (explicitEntity != null && explicitEntity.date == todayDateStr) {
+        explicitEntity
+      } else {
+        getOrComputePrayerEntity(context, todayDateStr, city)
+      }
 
-    // Keep future offline cache replenished so offline use NEVER runs out of dates
-    replenishOfflineCacheIfLow(context, city)
+      val tomorrowEntity = getOrComputePrayerEntity(context, tomorrowDateStr, city)
+      val dayAfterTomorrowEntity = getOrComputePrayerEntity(context, dayAfterTomorrowDateStr, city)
+
+      // Dismiss any lingering previous notification whose window has already ended
+      PrayerNotificationHelper.dismissExpiredNotificationIfNeeded(context, now)
 
     val enabledPrayers = repo.getEnabledPrayers()
     val enabledForbidden = repo.getEnabledForbiddenTimes()
@@ -197,6 +230,7 @@ object PrayerAlarmScheduler {
       }
 
       val todayMillis = parsePrayerTimeToMillis(todayDateStr, def.todayTime, cityTz)
+      val todayEndMillis = computePrayerEndTimeMillis(def.name, todayMillis, todayEntity, tomorrowEntity, cityTz)
       val notifiedToday = wasNotificationTriggeredToday(context, def.name, city.name, todayDateStr)
 
       if (!notifiedToday && todayMillis > now) {
@@ -207,22 +241,25 @@ object PrayerAlarmScheduler {
           requestCode = def.requestCode,
           prayerName = def.name,
           prayerTime = def.todayTime,
-          isForbidden = false
+          isForbidden = false,
+          endTimeMillis = todayEndMillis
         )
       } else {
-        // Missed-alarm catch-up when device boots or recovers within 10 minutes after an enabled prayer time
-        if (allowRecentCatchUp && !notifiedToday && now in todayMillis..(todayMillis + 10 * 60 * 1000L)) {
+        // Missed-alarm catch-up when device boots, syncs, or recovers within 30 minutes after an enabled prayer time
+        if (shouldCatchUpMissedNotification(now, todayMillis, todayEndMillis, notifiedToday, allowRecentCatchUp)) {
           recordNotificationTriggered(context, def.name, city.name, todayDateStr)
           PrayerNotificationHelper.showPrayerNotification(
             context = context,
             prayerName = def.name,
             prayerTime = def.todayTime,
-            notificationId = def.requestCode
+            notificationId = def.requestCode,
+            endTimeMillis = todayEndMillis
           )
         }
         // Today's prayer time has passed or already notified -> schedule for tomorrow's exact prayer time!
         val tomorrowMillis = parsePrayerTimeToMillis(tomorrowDateStr, def.tomorrowTime, cityTz)
         if (tomorrowMillis > now) {
+          val tomorrowEndMillis = computePrayerEndTimeMillis(def.name, tomorrowMillis, tomorrowEntity, dayAfterTomorrowEntity, cityTz)
           setExactAlarm(
             context = context,
             alarmManager = alarmManager,
@@ -230,7 +267,8 @@ object PrayerAlarmScheduler {
             requestCode = def.requestCode,
             prayerName = def.name,
             prayerTime = def.tomorrowTime,
-            isForbidden = false
+            isForbidden = false,
+            endTimeMillis = tomorrowEndMillis
           )
         }
       }
@@ -257,7 +295,8 @@ object PrayerAlarmScheduler {
           requestCode = itemToday.requestCode,
           prayerName = itemToday.name,
           prayerTime = itemToday.intervalFormatted,
-          isForbidden = true
+          isForbidden = true,
+          endTimeMillis = itemToday.endMillis
         )
       } else {
         // If current time is inside today's forbidden interval right now, check if we should notify immediately!
@@ -271,7 +310,8 @@ object PrayerAlarmScheduler {
               context = context,
               forbiddenName = itemToday.name,
               intervalFormatted = itemToday.intervalFormatted,
-              notificationId = itemToday.requestCode
+              notificationId = itemToday.requestCode,
+              endTimeMillis = itemToday.endMillis
             )
           }
         }
@@ -284,44 +324,47 @@ object PrayerAlarmScheduler {
             requestCode = itemTomorrow.requestCode,
             prayerName = itemTomorrow.name,
             prayerTime = itemTomorrow.intervalFormatted,
-            isForbidden = true
+            isForbidden = true,
+            endTimeMillis = itemTomorrow.endMillis
           )
         }
       }
     }
 
     // 3. RAMADAN EXTRA NOTIFICATIONS: Suhoor Ending Soon & Iftar Approaching Soon (~15 min)
-    val isRamadanToday = com.example.util.RamadanHelper.isRamadanActive(
-      context = context,
-      prayerEntity = todayEntity,
-      now = now,
-      forcePreview = repo.isPreviewRamadanMode()
+    // Use actual fasting days (Month 9) so Sha'ban days never fire premature Iftar alerts,
+    // while still arming tomorrow's 1st Suhoor when tomorrow is 1st Ramadan.
+    val ramadanAdj = com.example.util.HijriDateHelper.getAdjustment(context)
+    val todayHijriForRamadan = com.example.util.HijriDateHelper.getHijriDate(Date(now), ramadanAdj)
+    val tomorrowHijriForRamadan = com.example.util.HijriDateHelper.getHijriDate(
+      Calendar.getInstance().apply {
+        timeInMillis = now
+        add(Calendar.DAY_OF_YEAR, 1)
+      }.time,
+      ramadanAdj
     )
-    val isRamadanTomorrow = com.example.util.RamadanHelper.isRamadanActive(
-      context = context,
-      prayerEntity = tomorrowEntity,
-      now = now + (24 * 3600 * 1000L),
-      forcePreview = repo.isPreviewRamadanMode()
-    )
+    val isPreviewRamadan = repo.isPreviewRamadanMode()
+    val isFastingToday = (todayHijriForRamadan.month == 9) || isPreviewRamadan
+    val isFastingTomorrow = (tomorrowHijriForRamadan.month == 9) || isPreviewRamadan
 
     val suhoorEnabled = repo.isSuhoorNotificationEnabled()
     val iftarEnabled = repo.isIftarNotificationEnabled()
 
-    if (suhoorEnabled && (isRamadanToday || isRamadanTomorrow)) {
+    if (suhoorEnabled && (isFastingToday || isFastingTomorrow)) {
       val todayFajrMillis = parsePrayerTimeToMillis(todayDateStr, todayEntity.fajr, cityTz)
       val todaySuhoorSoon = todayFajrMillis - (15 * 60 * 1000L)
 
       val tomorrowFajrMillis = parsePrayerTimeToMillis(tomorrowDateStr, tomorrowEntity.fajr, cityTz)
       val tomorrowSuhoorSoon = tomorrowFajrMillis - (15 * 60 * 1000L)
 
-      if (isRamadanToday && todaySuhoorSoon > now &&
+      if (isFastingToday && todaySuhoorSoon > now &&
         !wasNotificationTriggeredToday(context, "SUHOOR_SOON", city.name, todayDateStr)
       ) {
         val timeFmt = SimpleDateFormat("hh:mm a", Locale.US).apply { this.timeZone = cityTz }.format(Date(todaySuhoorSoon))
-        setExactRamadanAlarm(context, alarmManager, todaySuhoorSoon, REQUEST_CODE_SUHOOR_SOON, "SUHOOR_SOON", timeFmt)
-      } else if (isRamadanTomorrow && tomorrowSuhoorSoon > now) {
+        setExactRamadanAlarm(context, alarmManager, todaySuhoorSoon, REQUEST_CODE_SUHOOR_SOON, "SUHOOR_SOON", timeFmt, todayFajrMillis)
+      } else if (isFastingTomorrow && tomorrowSuhoorSoon > now) {
         val timeFmt = SimpleDateFormat("hh:mm a", Locale.US).apply { this.timeZone = cityTz }.format(Date(tomorrowSuhoorSoon))
-        setExactRamadanAlarm(context, alarmManager, tomorrowSuhoorSoon, REQUEST_CODE_SUHOOR_SOON, "SUHOOR_SOON", timeFmt)
+        setExactRamadanAlarm(context, alarmManager, tomorrowSuhoorSoon, REQUEST_CODE_SUHOOR_SOON, "SUHOOR_SOON", timeFmt, tomorrowFajrMillis)
       } else {
         cancelRamadanAlarm(context, REQUEST_CODE_SUHOOR_SOON, "SUHOOR_SOON")
       }
@@ -329,21 +372,21 @@ object PrayerAlarmScheduler {
       cancelRamadanAlarm(context, REQUEST_CODE_SUHOOR_SOON, "SUHOOR_SOON")
     }
 
-    if (iftarEnabled && (isRamadanToday || isRamadanTomorrow)) {
+    if (iftarEnabled && (isFastingToday || isFastingTomorrow)) {
       val todayMaghribMillis = parsePrayerTimeToMillis(todayDateStr, todayEntity.maghrib, cityTz)
       val todayIftarSoon = todayMaghribMillis - (14 * 60 * 1000L)
 
       val tomorrowMaghribMillis = parsePrayerTimeToMillis(tomorrowDateStr, tomorrowEntity.maghrib, cityTz)
       val tomorrowIftarSoon = tomorrowMaghribMillis - (14 * 60 * 1000L)
 
-      if (isRamadanToday && todayIftarSoon > now &&
+      if (isFastingToday && todayIftarSoon > now &&
         !wasNotificationTriggeredToday(context, "IFTAR_SOON", city.name, todayDateStr)
       ) {
         val timeFmt = SimpleDateFormat("hh:mm a", Locale.US).apply { this.timeZone = cityTz }.format(Date(todayIftarSoon))
-        setExactRamadanAlarm(context, alarmManager, todayIftarSoon, REQUEST_CODE_IFTAR_SOON, "IFTAR_SOON", timeFmt)
-      } else if (isRamadanTomorrow && tomorrowIftarSoon > now) {
+        setExactRamadanAlarm(context, alarmManager, todayIftarSoon, REQUEST_CODE_IFTAR_SOON, "IFTAR_SOON", timeFmt, todayMaghribMillis)
+      } else if (isFastingTomorrow && tomorrowIftarSoon > now && (isFastingToday || now > todayMaghribMillis)) {
         val timeFmt = SimpleDateFormat("hh:mm a", Locale.US).apply { this.timeZone = cityTz }.format(Date(tomorrowIftarSoon))
-        setExactRamadanAlarm(context, alarmManager, tomorrowIftarSoon, REQUEST_CODE_IFTAR_SOON, "IFTAR_SOON", timeFmt)
+        setExactRamadanAlarm(context, alarmManager, tomorrowIftarSoon, REQUEST_CODE_IFTAR_SOON, "IFTAR_SOON", timeFmt, tomorrowMaghribMillis)
       } else {
         cancelRamadanAlarm(context, REQUEST_CODE_IFTAR_SOON, "IFTAR_SOON")
       }
@@ -363,8 +406,32 @@ object PrayerAlarmScheduler {
       now = now
     )
 
-    // 4. DAILY MIDNIGHT ROLLOVER ALARM (00:01 AM)
+    // 3c. EID AL-ADHA NOTIFICATION: Scheduled for the morning of Eid al-Adha (10th Dhu al-Hijjah)
+    scheduleEidAlAdhaAlarmIfNeeded(
+      context = context,
+      alarmManager = alarmManager,
+      todayEntity = todayEntity,
+      tomorrowEntity = tomorrowEntity,
+      todayDateStr = todayDateStr,
+      tomorrowDateStr = tomorrowDateStr,
+      cityTz = cityTz,
+      now = now
+    )
+
+    // 4. DAILY MIDNIGHT ROLLOVER ALARM (00:00:05 AM)
     scheduleDailyMidnightRollover(context, alarmManager, cityTz, now)
+
+    // 4b. CRESCENT-WATCH SUNSET SYNC ALARM (runs ~45m after Maghrib ONLY on Ramadan/Eid month-boundary days)
+    scheduleCrescentWatchSyncAlarm(
+      context = context,
+      alarmManager = alarmManager,
+      todayEntity = todayEntity,
+      tomorrowEntity = tomorrowEntity,
+      todayDateStr = todayDateStr,
+      tomorrowDateStr = tomorrowDateStr,
+      cityTz = cityTz,
+      now = now
+    )
 
     // 5. DAILY FEATURE DISCOVERY TIP ALARM (Scheduled at a distinct time separated from all prayers)
     scheduleDailyFeatureTip(
@@ -381,6 +448,10 @@ object PrayerAlarmScheduler {
 
     // 7. STALE LOCAL MOSQUE TIMINGS REMINDER (Triggers if timings have not been updated for > 30 days)
     com.example.util.LocalPrayerManager.checkAndNotifyStaleTimings(context, now)
+
+    // Keep future offline cache replenished AFTER scheduling all critical alarms so 10s broadcast wakeups never timeout
+    replenishOfflineCacheIfLow(context, city)
+    }
   }
 
   /**
@@ -389,11 +460,14 @@ object PrayerAlarmScheduler {
   suspend fun getOrComputePrayerEntity(
     context: Context,
     dateStr: String,
-    city: CityLocation
+    rawCity: CityLocation
   ): PrayerEntity = withContext(NonCancellable) {
+    val city = com.example.data.model.PresetCities.canonicalize(rawCity)
     val db = PrayerDatabase.getDatabase(context)
     val cached = db.prayerDao().getPrayerTimesForDateSync(dateStr)
-    if (cached != null) return@withContext cached
+    if (com.example.worker.PrayerSyncManager.isCachedEntityFreshForCity(cached, city)) {
+      return@withContext cached!!
+    }
 
     val cityTz = TimeZone.getTimeZone(city.timeZoneId)
     val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { this.timeZone = cityTz }
@@ -426,7 +500,7 @@ object PrayerAlarmScheduler {
       maghrib = calc.maghrib,
       isha = calc.isha,
       lastSyncedAt = System.currentTimeMillis(),
-      syncSource = "Astronomical Solar Engine (Accurate Offline)"
+      syncSource = com.example.worker.PrayerSyncManager.OFFLINE_SYNC_SOURCE_V2
     )
     db.prayerDao().insertPrayerTimes(computedEntity)
     computedEntity
@@ -435,8 +509,9 @@ object PrayerAlarmScheduler {
   /**
    * Ensures that at least 30 days of offline astronomical prayer timings are always pre-cached in Room.
    */
-  suspend fun replenishOfflineCacheIfLow(context: Context, city: CityLocation) = withContext(NonCancellable) {
+  suspend fun replenishOfflineCacheIfLow(context: Context, rawCity: CityLocation) = withContext(NonCancellable) {
     try {
+      val city = com.example.data.model.PresetCities.canonicalize(rawCity)
       val db = PrayerDatabase.getDatabase(context)
       val cityTz = TimeZone.getTimeZone(city.timeZoneId)
       val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }
@@ -448,13 +523,14 @@ object PrayerAlarmScheduler {
         val tzOffsetHours = cityTz.getOffset(cal.timeInMillis) / 3600000.0
         val calcMethod = AstronomicalPrayerCalculator.CalculationMethod.getMethodForCountry(city.country)
 
+        val futureEntities = mutableListOf<PrayerEntity>()
         for (i in 1..30) {
           cal.add(Calendar.DAY_OF_YEAR, 1)
           val futureDateStr = dateFormat.format(cal.time)
 
-          // Preserve existing cached dates so times remain stable and synchronized
+          // Preserve fresh existing cached dates (v2 or Cloud API for current city)
           val alreadyPresent = db.prayerDao().getPrayerTimesForDateSync(futureDateStr)
-          if (alreadyPresent != null && alreadyPresent.city.equals(city.name, ignoreCase = true)) {
+          if (com.example.worker.PrayerSyncManager.isCachedEntityFreshForCity(alreadyPresent, city)) {
             continue
           }
 
@@ -481,11 +557,14 @@ object PrayerAlarmScheduler {
             maghrib = futureCalc.maghrib,
             isha = futureCalc.isha,
             lastSyncedAt = System.currentTimeMillis(),
-            syncSource = "Astronomical Solar Engine (Accurate Offline)"
+            syncSource = com.example.worker.PrayerSyncManager.OFFLINE_SYNC_SOURCE_V2
           )
-          db.prayerDao().insertPrayerTimes(futureEntity)
+          futureEntities.add(futureEntity)
         }
-        Log.d(TAG, "Offline cache replenished for 30 days successfully")
+        if (futureEntities.isNotEmpty()) {
+          db.prayerDao().insertAll(futureEntities)
+        }
+        Log.d(TAG, "Offline cache replenished (${futureEntities.size} days) successfully")
       }
     } catch (e: Exception) {
       if (e is CancellationException) throw e
@@ -494,8 +573,8 @@ object PrayerAlarmScheduler {
   }
 
   /**
-   * Sets a silent midnight rollover alarm at 00:01 AM so the scheduler wakes up each morning
-   * and refreshes all alarms for the new day even if the user never opens the app while offline.
+   * Sets a silent midnight rollover alarm at local 00:00:05 AM so the scheduler wakes up at local
+   * midnight to roll over Hijri/Gregorian dates, refresh widgets, and schedule alarms for the new day.
    */
   fun scheduleDailyMidnightRollover(
     context: Context,
@@ -503,11 +582,12 @@ object PrayerAlarmScheduler {
     cityTz: TimeZone,
     now: Long
   ) {
-    val midnightCal = Calendar.getInstance(cityTz).apply {
+    val localTz = TimeZone.getDefault()
+    val midnightCal = Calendar.getInstance(localTz).apply {
       timeInMillis = now
       set(Calendar.HOUR_OF_DAY, 0)
-      set(Calendar.MINUTE, 1)
-      set(Calendar.SECOND, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 5)
       set(Calendar.MILLISECOND, 0)
       if (timeInMillis <= now) {
         add(Calendar.DAY_OF_YEAR, 1)
@@ -516,6 +596,7 @@ object PrayerAlarmScheduler {
 
     val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
       action = ACTION_DAILY_ROLLOVER_ALARM
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
     }
     val pendingIntent = PendingIntent.getBroadcast(
       context,
@@ -542,15 +623,20 @@ object PrayerAlarmScheduler {
     triggerMillis: Long,
     requestCode: Int,
     eventType: String,
-    timeFormatted: String
+    timeFormatted: String,
+    endTimeMillis: Long? = null
   ) {
     val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
       action = ACTION_RAMADAN_ALARM
       data = Uri.parse("ramadan://alarm/$eventType/$requestCode")
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
       putExtra(EXTRA_RAMADAN_EVENT, eventType)
       putExtra(EXTRA_PRAYER_NAME, eventType)
       putExtra(EXTRA_PRAYER_TIME, timeFormatted)
       putExtra(EXTRA_NOTIFICATION_ID, requestCode)
+      if (endTimeMillis != null && endTimeMillis > 0L) {
+        putExtra(EXTRA_END_TIME_MILLIS, endTimeMillis)
+      }
     }
 
     val pendingIntent = PendingIntent.getBroadcast(
@@ -580,9 +666,12 @@ object PrayerAlarmScheduler {
       context,
       requestCode,
       intent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
     )
-    alarmManager.cancel(pendingIntent)
+    if (pendingIntent != null) {
+      alarmManager.cancel(pendingIntent)
+      pendingIntent.cancel()
+    }
   }
 
   fun scheduleLocalPrayerAlarms(
@@ -621,7 +710,7 @@ object PrayerAlarmScheduler {
         val reminderMinutes = com.example.util.LocalPrayerManager.getReminderMinutesBefore(prayerName)
         val timeFormatted = com.example.util.LocalPrayerManager.formatTo12Hour(timeHHmm) ?: timeHHmm
 
-        // Check if today's local reminder was missed within the last 10 minutes on boot/rollover
+        // Check if today's local reminder was missed within the last 30 minutes on boot/rollover/sync
         val notifiedToday = wasNotificationTriggeredToday(context, "LOCAL_$prayerName", "local", localDateStr)
         if (allowRecentCatchUp && !notifiedToday) {
           val parts = timeHHmm.split(":")
@@ -636,14 +725,16 @@ object PrayerAlarmScheduler {
               add(Calendar.MINUTE, -reminderMinutes)
             }
             val todayReminderMillis = todayReminderCal.timeInMillis
-            if (now in todayReminderMillis..(todayReminderMillis + 10 * 60 * 1000L)) {
+            val todayJamatMillis = todayReminderMillis + (reminderMinutes * 60 * 1000L)
+            if (shouldCatchUpMissedNotification(now, todayReminderMillis, todayJamatMillis, notifiedToday, allowRecentCatchUp)) {
               recordNotificationTriggered(context, "LOCAL_$prayerName", "local", localDateStr)
               PrayerNotificationHelper.showLocalPrayerNotification(
                 context = context,
                 prayerName = prayerName,
                 mosqueTime = timeFormatted,
                 minutesBefore = reminderMinutes,
-                notificationId = requestCode
+                notificationId = requestCode,
+                endTimeMillis = todayJamatMillis
               )
             }
           }
@@ -658,15 +749,18 @@ object PrayerAlarmScheduler {
           }
           triggerMillis = tomorrowCal.timeInMillis
         }
+        val jamatEndMillis = triggerMillis + (reminderMinutes * 60 * 1000L)
 
         val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
           action = ACTION_LOCAL_PRAYER_ALARM
           data = Uri.parse("localprayer://alarm/$prayerName/$requestCode")
+          addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
           putExtra(EXTRA_PRAYER_NAME, prayerName)
           putExtra(EXTRA_PRAYER_TIME, timeFormatted)
           putExtra(EXTRA_NOTIFICATION_ID, requestCode)
           putExtra(EXTRA_IS_LOCAL_PRAYER, true)
           putExtra(EXTRA_LOCAL_REMINDER_MINUTES, reminderMinutes)
+          putExtra(EXTRA_END_TIME_MILLIS, jamatEndMillis)
         }
 
         val pendingIntent = PendingIntent.getBroadcast(
@@ -700,9 +794,12 @@ object PrayerAlarmScheduler {
       context,
       requestCode,
       intent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
     )
-    alarmManager.cancel(pendingIntent)
+    if (pendingIntent != null) {
+      alarmManager.cancel(pendingIntent)
+      pendingIntent.cancel()
+    }
   }
 
   fun scheduleEidMubarakAlarmIfNeeded(
@@ -761,14 +858,220 @@ object PrayerAlarmScheduler {
         return
       }
     } else if (todayHijri.month == 10 && todayHijri.day == 1 && lastNotifiedYear != todayHijri.year) {
-      // Case 3: 1st of Shawwal (Eid Day) and haven't notified yet
-      PrayerNotificationHelper.showEidMubarakNotification(context)
-      prefs.edit().putInt("key_eid_mubarak_notified_year", todayHijri.year).apply()
-      cancelRamadanAlarm(context, REQUEST_CODE_EID_MUBARAK, EVENT_EID_MUBARAK)
-      return
+      // Case 3: 1st of Shawwal (Eid Day) and haven't notified yet (e.g. Ramadan ended at 29 days at midnight)
+      val morningMillis = computeEidAlAdhaMorningMillis(todayDateStr, todayEntity.sunrise, cityTz)
+      if (now < morningMillis) {
+        val timeFmt = SimpleDateFormat("hh:mm a", Locale.US).apply { this.timeZone = cityTz }.format(Date(morningMillis))
+        setExactRamadanAlarm(context, alarmManager, morningMillis, REQUEST_CODE_EID_MUBARAK, EVENT_EID_MUBARAK, timeFmt)
+        return
+      } else {
+        PrayerNotificationHelper.showEidMubarakNotification(context)
+        prefs.edit().putInt("key_eid_mubarak_notified_year", todayHijri.year).apply()
+        cancelRamadanAlarm(context, REQUEST_CODE_EID_MUBARAK, EVENT_EID_MUBARAK)
+        return
+      }
     }
 
     cancelRamadanAlarm(context, REQUEST_CODE_EID_MUBARAK, EVENT_EID_MUBARAK)
+  }
+
+  /**
+   * Computes the next sunset+45m sync timestamp if today or tomorrow is a crescent-watch day
+   * (Ramadan start/end or Eid transition window), or null otherwise.
+   */
+  fun computeCrescentSyncAlarmMillis(
+    todayDateStr: String,
+    todayMaghribTimeStr: String,
+    tomorrowDateStr: String,
+    tomorrowMaghribTimeStr: String,
+    isTodayWatch: Boolean,
+    isTomorrowWatch: Boolean,
+    cityTz: TimeZone,
+    now: Long
+  ): Long? {
+    val fortyFiveMins = 45 * 60 * 1000L
+    if (isTodayWatch) {
+      val todayTarget = parsePrayerTimeToMillis(todayDateStr, todayMaghribTimeStr, cityTz) + fortyFiveMins
+      if (todayTarget > now) return todayTarget
+    }
+    if (isTomorrowWatch) {
+      val tomorrowTarget = parsePrayerTimeToMillis(tomorrowDateStr, tomorrowMaghribTimeStr, cityTz) + fortyFiveMins
+      if (tomorrowTarget > now) return tomorrowTarget
+    }
+    return null
+  }
+
+  fun scheduleCrescentWatchSyncAlarm(
+    context: Context,
+    alarmManager: AlarmManager,
+    todayEntity: PrayerEntity,
+    tomorrowEntity: PrayerEntity,
+    todayDateStr: String,
+    tomorrowDateStr: String,
+    cityTz: TimeZone,
+    now: Long
+  ) {
+    if (!com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(context)) {
+      cancelCrescentWatchSyncAlarm(context, alarmManager)
+      return
+    }
+    val adjustment = com.example.util.HijriDateHelper.getAdjustment(context)
+    val todayDate = Date(now)
+    val tomorrowDate = Calendar.getInstance().apply {
+      time = todayDate
+      add(Calendar.DAY_OF_YEAR, 1)
+    }.time
+    val isTodayWatch = com.example.util.HijriDateHelper.isCrescentWatchDay(todayDate, adjustment)
+    val isTomorrowWatch = com.example.util.HijriDateHelper.isCrescentWatchDay(tomorrowDate, adjustment)
+
+    if (!isTodayWatch && !isTomorrowWatch) {
+      cancelCrescentWatchSyncAlarm(context, alarmManager)
+      return
+    }
+
+    // If we are already inside tonight's post-Maghrib announcement window and haven't synced tonight, enqueue once
+    val todayCheckMillis = parsePrayerTimeToMillis(todayDateStr, todayEntity.maghrib, cityTz) + 45 * 60 * 1000L
+    if (isTodayWatch && now in todayCheckMillis..(todayCheckMillis + 4 * 3600 * 1000L)) {
+      val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+      if (prefs.getString("key_last_crescent_sunset_sync_date", "") != todayDateStr) {
+        prefs.edit().putString("key_last_crescent_sunset_sync_date", todayDateStr).apply()
+        com.example.worker.PrayerSyncManager.enqueueMoonSightingSync(context)
+      }
+    }
+
+    val triggerMillis = computeCrescentSyncAlarmMillis(
+      todayDateStr = todayDateStr,
+      todayMaghribTimeStr = todayEntity.maghrib,
+      tomorrowDateStr = tomorrowDateStr,
+      tomorrowMaghribTimeStr = tomorrowEntity.maghrib,
+      isTodayWatch = isTodayWatch,
+      isTomorrowWatch = isTomorrowWatch,
+      cityTz = cityTz,
+      now = now
+    )
+
+    if (triggerMillis == null) {
+      cancelCrescentWatchSyncAlarm(context, alarmManager)
+      return
+    }
+
+    val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+      action = ACTION_CRESCENT_SYNC_ALARM
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+    }
+    val pendingIntent = PendingIntent.getBroadcast(
+      context,
+      REQUEST_CODE_CRESCENT_SYNC,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+      } else {
+        alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+      }
+      Log.d(TAG, "Scheduled crescent-watch sunset sync at ${Date(triggerMillis)}")
+    } catch (_: Exception) {
+      try {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+      } catch (_: Exception) {}
+    }
+  }
+
+  fun cancelCrescentWatchSyncAlarm(
+    context: Context,
+    alarmManager: AlarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+  ) {
+    val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+      action = ACTION_CRESCENT_SYNC_ALARM
+    }
+    val pendingIntent = PendingIntent.getBroadcast(
+      context,
+      REQUEST_CODE_CRESCENT_SYNC,
+      intent,
+      PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+    )
+    if (pendingIntent != null) {
+      alarmManager.cancel(pendingIntent)
+      pendingIntent.cancel()
+    }
+  }
+
+  /**
+   * Computes Eid al-Adha morning notification timestamp: 20 minutes after sunrise (post-Ishraq),
+   * or 07:00 AM local to [cityTz], whichever is later.
+   */
+  fun computeEidAlAdhaMorningMillis(
+    dateStr: String,
+    sunriseTimeStr: String,
+    cityTz: TimeZone? = null
+  ): Long {
+    val tz = cityTz ?: TimeZone.getDefault()
+    val sevenAmMillis = parsePrayerTimeToMillis(dateStr, "07:00", tz)
+    val cleanSunrise = sunriseTimeStr.trim().split(" ")[0]
+    val sunriseParts = cleanSunrise.split(":")
+    val hasValidSunrise = sunriseParts.size >= 2 &&
+      sunriseParts[0].toIntOrNull() in 0..23 &&
+      sunriseParts[1].toIntOrNull() in 0..59
+    if (!hasValidSunrise) return sevenAmMillis
+    val postIshraqMillis = parsePrayerTimeToMillis(dateStr, cleanSunrise, tz) + (20 * 60 * 1000L)
+    return maxOf(sevenAmMillis, postIshraqMillis)
+  }
+
+  fun scheduleEidAlAdhaAlarmIfNeeded(
+    context: Context,
+    alarmManager: AlarmManager,
+    todayEntity: PrayerEntity,
+    tomorrowEntity: PrayerEntity,
+    todayDateStr: String,
+    tomorrowDateStr: String,
+    cityTz: TimeZone,
+    now: Long
+  ) {
+    val adjustment = com.example.util.HijriDateHelper.getAdjustment(context)
+    val todayDate = Date(now)
+    val todayHijri = com.example.util.HijriDateHelper.getHijriDate(todayDate, adjustment)
+
+    val tomorrowCal = Calendar.getInstance().apply {
+      time = todayDate
+      add(Calendar.DAY_OF_YEAR, 1)
+    }
+    val tomorrowHijri = com.example.util.HijriDateHelper.getHijriDate(tomorrowCal.time, adjustment)
+
+    val prefs = context.getSharedPreferences("ramadan_prefs", Context.MODE_PRIVATE)
+    val lastNotifiedYear = prefs.getInt("key_eid_al_adha_notified_year", 0)
+
+    // Case 1: Today is Eid al-Adha (10th Dhu al-Hijjah)
+    if (todayHijri.month == 12 && todayHijri.day == 10) {
+      if (lastNotifiedYear != todayHijri.year) {
+        val morningMillis = computeEidAlAdhaMorningMillis(todayDateStr, todayEntity.sunrise, cityTz)
+        if (now < morningMillis) {
+          val timeFmt = SimpleDateFormat("hh:mm a", Locale.US).apply { this.timeZone = cityTz }.format(Date(morningMillis))
+          setExactRamadanAlarm(context, alarmManager, morningMillis, REQUEST_CODE_EID_AL_ADHA, EVENT_EID_AL_ADHA, timeFmt)
+          return
+        } else if (now in morningMillis..(morningMillis + 14 * 3600 * 1000L)) {
+          PrayerNotificationHelper.showEidAlAdhaNotification(context)
+          prefs.edit().putInt("key_eid_al_adha_notified_year", todayHijri.year).apply()
+          cancelRamadanAlarm(context, REQUEST_CODE_EID_AL_ADHA, EVENT_EID_AL_ADHA)
+          return
+        }
+      }
+    } else if (tomorrowHijri.month == 12 && tomorrowHijri.day == 10) {
+      // Case 2: Tomorrow is Eid al-Adha (9th Dhu al-Hijjah / Day of Arafah) -> schedule Eid morning alarm
+      if (lastNotifiedYear != tomorrowHijri.year) {
+        val tomorrowMorningMillis = computeEidAlAdhaMorningMillis(tomorrowDateStr, tomorrowEntity.sunrise, cityTz)
+        if (now < tomorrowMorningMillis) {
+          val timeFmt = SimpleDateFormat("hh:mm a", Locale.US).apply { this.timeZone = cityTz }.format(Date(tomorrowMorningMillis))
+          setExactRamadanAlarm(context, alarmManager, tomorrowMorningMillis, REQUEST_CODE_EID_AL_ADHA, EVENT_EID_AL_ADHA, timeFmt)
+          return
+        }
+      }
+    }
+
+    cancelRamadanAlarm(context, REQUEST_CODE_EID_AL_ADHA, EVENT_EID_AL_ADHA)
   }
 
   fun scheduleTestRamadanAlarm(context: Context, delaySeconds: Int = 10, eventType: String = "SUHOOR_SOON") {
@@ -779,6 +1082,7 @@ object PrayerAlarmScheduler {
     val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
       action = ACTION_RAMADAN_ALARM
       data = Uri.parse("ramadan://test/$eventType")
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
       putExtra(EXTRA_RAMADAN_EVENT, eventType)
       putExtra(EXTRA_PRAYER_NAME, eventType)
       putExtra(EXTRA_PRAYER_TIME, "Exact Alarm Verified")
@@ -837,6 +1141,28 @@ object PrayerAlarmScheduler {
     }
     addEntityTimes(todayEntity, todayDateStr)
     addEntityTimes(tomorrowEntity, tomorrowDateStr)
+
+    // Also include local mosque prayer reminder timestamps across upcoming 2 days so feature tips stay separate
+    for (pName in com.example.util.LocalPrayerManager.SUPPORTED_PRAYERS) {
+      if (!com.example.util.LocalPrayerManager.isReminderEnabled(context, pName)) continue
+      val hhmm = com.example.util.LocalPrayerManager.getLocalTimeHHmm(context, pName) ?: continue
+      val parts = hhmm.split(":")
+      val h = parts.getOrNull(0)?.toIntOrNull() ?: continue
+      val m = parts.getOrNull(1)?.toIntOrNull() ?: continue
+      val minsBefore = com.example.util.LocalPrayerManager.getReminderMinutesBefore(pName)
+      for (dayOffset in 0..2) {
+        val localCal = Calendar.getInstance(localDeviceTz).apply {
+          timeInMillis = now
+          add(Calendar.DAY_OF_YEAR, dayOffset)
+          set(Calendar.HOUR_OF_DAY, h)
+          set(Calendar.MINUTE, m)
+          set(Calendar.SECOND, 0)
+          set(Calendar.MILLISECOND, 0)
+        }
+        prayerTimestamps.add(localCal.timeInMillis)
+        prayerTimestamps.add(localCal.timeInMillis - minsBefore * 60 * 1000L)
+      }
+    }
 
     // Check if feature tip was already sent today
     val prefs = context.getSharedPreferences("feature_tips_prefs", Context.MODE_PRIVATE)
@@ -903,6 +1229,7 @@ object PrayerAlarmScheduler {
     val triggerMillis = chosenMillis
     val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
       action = com.example.util.FeatureNotificationHelper.ACTION_FEATURE_TIP_ALARM
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
       putExtra(EXTRA_NOTIFICATION_ID, REQUEST_CODE_FEATURE_TIP)
     }
 
@@ -934,6 +1261,7 @@ object PrayerAlarmScheduler {
 
     val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
       action = ACTION_TEST_ALARM
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
       putExtra(EXTRA_PRAYER_NAME, "Test Prayer Notification")
       putExtra(EXTRA_PRAYER_TIME, "Exact Alarm Verified")
       putExtra(EXTRA_NOTIFICATION_ID, REQUEST_CODE_TEST)
@@ -963,14 +1291,19 @@ object PrayerAlarmScheduler {
     requestCode: Int,
     prayerName: String,
     prayerTime: String,
-    isForbidden: Boolean = false
+    isForbidden: Boolean = false,
+    endTimeMillis: Long? = null
   ) {
     val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
       action = ACTION_PRAYER_ALARM
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
       putExtra(EXTRA_PRAYER_NAME, prayerName)
       putExtra(EXTRA_PRAYER_TIME, prayerTime)
       putExtra(EXTRA_NOTIFICATION_ID, requestCode)
       putExtra(EXTRA_IS_FORBIDDEN, isForbidden)
+      if (endTimeMillis != null && endTimeMillis > 0L) {
+        putExtra(EXTRA_END_TIME_MILLIS, endTimeMillis)
+      }
     }
 
     val pendingIntent = PendingIntent.getBroadcast(
@@ -1044,6 +1377,182 @@ object PrayerAlarmScheduler {
     )
     if (pendingIntent != null) {
       alarmManager.cancel(pendingIntent)
+      pendingIntent.cancel()
+    }
+  }
+
+  /**
+   * Schedules a lightweight one-shot broadcast at [dismissAtMillis] to dismiss the currently active
+   * notification when its time window ends — even if the next notification is disabled by toggle.
+   * Uses RTC_WAKEUP (not setAlarmClock) so no status-bar alarm icon is shown and zero background
+   * services are used.
+   */
+  fun scheduleAutoDismissAlarm(
+    context: Context,
+    dismissAtMillis: Long,
+    targetNotificationId: Int,
+    token: Long
+  ) {
+    if (dismissAtMillis <= System.currentTimeMillis()) return
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+
+    val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+      action = ACTION_AUTO_DISMISS_NOTIFICATION
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+      putExtra(EXTRA_NOTIFICATION_ID, targetNotificationId)
+      putExtra(EXTRA_AUTO_DISMISS_TOKEN, token)
+    }
+
+    val pendingIntent = PendingIntent.getBroadcast(
+      context,
+      REQUEST_CODE_AUTO_DISMISS,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dismissAtMillis, pendingIntent)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dismissAtMillis, pendingIntent)
+      } else {
+        alarmManager.setExact(AlarmManager.RTC_WAKEUP, dismissAtMillis, pendingIntent)
+      }
+      Log.d(TAG, "Scheduled one-shot auto-dismiss alarm for notification $targetNotificationId at $dismissAtMillis")
+    } catch (_: SecurityException) {
+      try {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dismissAtMillis, pendingIntent)
+      } catch (_: Exception) {}
+    } catch (_: Exception) {}
+  }
+
+  fun cancelAutoDismissAlarm(context: Context) {
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+      action = ACTION_AUTO_DISMISS_NOTIFICATION
+    }
+    val pendingIntent = PendingIntent.getBroadcast(
+      context,
+      REQUEST_CODE_AUTO_DISMISS,
+      intent,
+      PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+    )
+    if (pendingIntent != null) {
+      alarmManager.cancel(pendingIntent)
+      pendingIntent.cancel()
+    }
+  }
+
+  /**
+   * Schedules a one-shot wakeup alarm at [triggerAtMillis] (typically 8:00 AM) to deliver an
+   * app update notification that was discovered during sleeping hours (9:00 PM - 5:00 AM).
+   */
+  fun scheduleQueuedUpdateNotificationAlarm(context: Context, triggerAtMillis: Long) {
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+      action = ACTION_DELIVER_QUEUED_UPDATE_ALARM
+      addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+    }
+    val pendingIntent = PendingIntent.getBroadcast(
+      context,
+      REQUEST_CODE_QUEUED_UPDATE,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+      } else {
+        alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+      }
+      Log.d(TAG, "Scheduled queued update notification alarm for ${Date(triggerAtMillis)}")
+    } catch (_: SecurityException) {
+      try {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+      } catch (_: Exception) {}
+    } catch (_: Exception) {}
+  }
+
+  /**
+   * Computes the exact epoch timestamp when [prayerName]'s valid time window ends.
+   */
+  fun computePrayerEndTimeMillis(
+    prayerName: String,
+    triggerMillis: Long,
+    dayEntity: PrayerEntity,
+    nextDayEntity: PrayerEntity,
+    cityTz: TimeZone? = null
+  ): Long {
+    val dateStr = dayEntity.date
+    val nextDateStr = nextDayEntity.date
+    val sunriseMillis = parsePrayerTimeToMillis(dateStr, dayEntity.sunrise, cityTz)
+    val dhuhrMillis = parsePrayerTimeToMillis(dateStr, dayEntity.dhuhr, cityTz)
+    val maghribMillis = parsePrayerTimeToMillis(dateStr, dayEntity.maghrib, cityTz)
+
+    return when (prayerName) {
+      "Fajr" -> sunriseMillis
+      "Ishraq" -> (sunriseMillis + dhuhrMillis) / 2L
+      "Duha" -> dhuhrMillis - (5 * 60 * 1000L)
+      "Dhuhr" -> parsePrayerTimeToMillis(dateStr, dayEntity.asr, cityTz)
+      "Asr" -> maghribMillis - (15 * 60 * 1000L)
+      "Maghrib" -> parsePrayerTimeToMillis(dateStr, dayEntity.isha, cityTz)
+      "Isha" -> parsePrayerTimeToMillis(nextDateStr, nextDayEntity.fajr, cityTz)
+      "Tahajjud" -> {
+        val sameDayFajr = parsePrayerTimeToMillis(dateStr, dayEntity.fajr, cityTz)
+        if (sameDayFajr > triggerMillis) sameDayFajr
+        else parsePrayerTimeToMillis(nextDateStr, nextDayEntity.fajr, cityTz)
+      }
+      else -> triggerMillis + (60 * 60 * 1000L)
+    }
+  }
+
+  /**
+   * Resolves a fallback end-time timestamp when an alarm Intent lacks EXTRA_END_TIME_MILLIS.
+   */
+  suspend fun resolveEndTimeMillisFallback(
+    context: Context,
+    prayerName: String,
+    isForbidden: Boolean,
+    ramadanEvent: String?,
+    isLocalPrayer: Boolean,
+    reminderMinutes: Int,
+    now: Long = System.currentTimeMillis()
+  ): Long? = withContext(Dispatchers.IO) {
+    try {
+      if (isLocalPrayer) {
+        return@withContext now + (reminderMinutes.coerceAtLeast(1) * 60 * 1000L)
+      }
+      val repo = com.example.repository.PrayerRepository(context)
+      val city = repo.getSelectedCity()
+      val cityTz = TimeZone.getTimeZone(city.timeZoneId)
+      val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }
+      val todayDateStr = dateFormat.format(Date(now))
+      val tomorrowCal = Calendar.getInstance(cityTz).apply {
+        timeInMillis = now
+        add(Calendar.DAY_OF_YEAR, 1)
+      }
+      val tomorrowDateStr = dateFormat.format(tomorrowCal.time)
+      val todayEntity = getOrComputePrayerEntity(context, todayDateStr, city)
+      val tomorrowEntity = getOrComputePrayerEntity(context, tomorrowDateStr, city)
+
+      if (!ramadanEvent.isNullOrEmpty()) {
+        return@withContext when (ramadanEvent) {
+          "SUHOOR_SOON" -> parsePrayerTimeToMillis(todayDateStr, todayEntity.fajr, cityTz)
+          "IFTAR_SOON" -> parsePrayerTimeToMillis(todayDateStr, todayEntity.maghrib, cityTz)
+          else -> null
+        }
+      }
+      if (isForbidden) {
+        val item = computeForbiddenTimesForScheduling(todayEntity, cityTz)
+          .firstOrNull { it.name == prayerName }
+        return@withContext item?.endMillis
+      }
+      computePrayerEndTimeMillis(prayerName, now, todayEntity, tomorrowEntity, cityTz)
+    } catch (_: Exception) {
+      null
     }
   }
 

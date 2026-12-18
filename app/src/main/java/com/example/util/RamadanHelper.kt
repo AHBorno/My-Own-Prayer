@@ -36,9 +36,8 @@ object RamadanHelper {
     }
     val tomorrowHijri = HijriDateHelper.getHijriDate(tomorrowCal.time, adjustment)
 
-    // 1. One day before Ramadan (Sha'ban 29/30 or whenever tomorrow is Ramadan 1)
-    val isDayBeforeRamadan = (todayHijri.month == 8 && tomorrowHijri.month == 9) ||
-        (todayHijri.month == 8 && todayHijri.day >= 29)
+    // 1. Day immediately before 1st Ramadan (whether Sha'ban has 29 or 30 days)
+    val isDayBeforeRamadan = todayHijri.month == 8 && tomorrowHijri.month == 9
 
     // 2. During Ramadan (Month 9)
     if (todayHijri.month == 9) {
@@ -75,8 +74,7 @@ object RamadanHelper {
     }
     val tomorrowHijri = HijriDateHelper.getHijriDate(tomorrowCal.time, adjustment)
 
-    val isDayBefore = (todayHijri.month == 8 && tomorrowHijri.month == 9) ||
-        (todayHijri.month == 8 && todayHijri.day >= 29)
+    val isDayBefore = todayHijri.month == 8 && tomorrowHijri.month == 9
 
     val suhoorEndMillis = parsePrayerTimeToMillis(prayerEntity.date, prayerEntity.fajr)
     val suhoorSoonMillis = suhoorEndMillis - 15 * 60 * 1000L

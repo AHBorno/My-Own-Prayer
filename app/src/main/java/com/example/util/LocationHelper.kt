@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.util.Log
 import com.example.data.model.CityLocation
+import com.example.data.model.PresetCities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -73,10 +74,12 @@ object LocationHelper {
 
       var cityName = "Detected Location"
       var countryName = "GPS"
+      var subAdminAreaHint: String? = null
+      var adminAreaHint: String? = null
 
       try {
         if (Geocoder.isPresent()) {
-          val geocoder = Geocoder(context, Locale.getDefault())
+          val geocoder = Geocoder(context, Locale.US)
           val addresses = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             geocoder.getFromLocation(lat, lng, 1)
           } else {
@@ -86,6 +89,8 @@ object LocationHelper {
 
           if (!addresses.isNullOrEmpty()) {
             val addr = addresses[0]
+            subAdminAreaHint = addr.subAdminArea
+            adminAreaHint = addr.adminArea
             cityName = addr.locality
               ?: addr.subAdminArea
               ?: addr.adminArea
@@ -98,12 +103,17 @@ object LocationHelper {
         cityName = String.format(Locale.US, "Lat: %.2f, Lng: %.2f", lat, lng)
       }
 
-      CityLocation(
+      val rawCity = CityLocation(
         name = cityName,
         country = countryName,
         latitude = lat,
         longitude = lng,
         timeZoneId = timeZoneId
+      )
+      PresetCities.canonicalize(
+        city = rawCity,
+        subAdminAreaHint = subAdminAreaHint,
+        adminAreaHint = adminAreaHint
       )
     } catch (e: Exception) {
       Log.e(TAG, "Error getting location", e)

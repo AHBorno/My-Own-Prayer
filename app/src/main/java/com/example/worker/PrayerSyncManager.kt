@@ -13,6 +13,7 @@ import com.example.alarm.PrayerAlarmScheduler
 import com.example.data.local.PrayerDatabase
 import com.example.data.local.PrayerEntity
 import com.example.data.model.CityLocation
+import com.example.data.model.PresetCities
 import com.example.data.remote.PrayerApiService
 import com.example.data.util.AstronomicalPrayerCalculator
 import com.example.update.AppUpdateManager
@@ -32,6 +33,36 @@ object PrayerSyncManager {
 
   const val KEY_LAST_DAILY_CHECK_DATE = "key_last_daily_check_date"
   const val KEY_LAST_DAILY_CHECK_TIME = "key_last_daily_check_time"
+  const val KEY_LAST_CALC_SIGNATURE = "key_last_calc_signature"
+  const val OFFLINE_SYNC_SOURCE_V2 = "Astronomical Solar Engine v2 (Accurate Offline)"
+
+  fun buildCalculationSignature(city: CityLocation): String {
+    val canonical = PresetCities.canonicalize(city)
+    return String.format(
+      Locale.US,
+      "%s|%s|%.4f|%.4f|%s|v%d",
+      canonical.name,
+      canonical.country,
+      canonical.latitude,
+      canonical.longitude,
+      canonical.timeZoneId,
+      AstronomicalPrayerCalculator.ENGINE_VERSION
+    )
+  }
+
+  fun isCachedEntityFreshForCity(entity: PrayerEntity?, city: CityLocation): Boolean {
+    if (entity == null) return false
+    if (!entity.city.equals(city.name, ignoreCase = true)) return false
+    if (entity.country.isNotBlank() && city.country.isNotBlank() &&
+      !entity.country.equals(city.country, ignoreCase = true)
+    ) {
+      return false
+    }
+    if (entity.fajr.isBlank() || entity.dhuhr.isBlank() || entity.maghrib.isBlank()) {
+      return false
+    }
+    return entity.syncSource.contains("Cloud API") || entity.syncSource == OFFLINE_SYNC_SOURCE_V2
+  }
 
   /**
    * Sets up WorkManager to sync prayer times and check updates daily when the phone is IDLE.
@@ -54,12 +85,48 @@ object PrayerSyncManager {
 
       WorkManager.getInstance(context).enqueueUniquePeriodicWork(
         IdlePrayerSyncWorker.WORK_NAME_PERIODIC_IDLE,
-        ExistingPeriodicWorkPolicy.UPDATE,
+        ExistingPeriodicWorkPolicy.KEEP,
         idleSyncWork
       )
       Log.d(TAG, "WorkManager periodic sync scheduled")
     } catch (e: Exception) {
       Log.w(TAG, "WorkManager periodic sync initialization skipped or unavailable: ${e.message}")
+    }
+  }
+
+  /**
+   * Schedules a single daily background APK update check via WorkManager during the nighttime
+   * window (8:00 PM - 5:00 AM), using KEEP policy so app opens/refreshes never reset or trigger it.
+   */
+  fun scheduleNightlyAppUpdateCheck(context: Context) {
+    try {
+      val prefs = context.getSharedPreferences("app_update_prefs", Context.MODE_PRIVATE)
+      val lastCheck = prefs.getLong("key_last_auto_update_check_millis", 0L)
+      val initialDelayMillis = AppUpdateManager.computeInitialNightlyWorkerDelayMillis(
+        nowMillis = System.currentTimeMillis(),
+        lastCheckMillis = lastCheck
+      )
+
+      val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .setRequiresBatteryNotLow(true)
+        .build()
+
+      val nightlyUpdateWork = PeriodicWorkRequestBuilder<NightlyAppUpdateWorker>(
+        24, TimeUnit.HOURS
+      )
+        .setInitialDelay(initialDelayMillis, TimeUnit.MILLISECONDS)
+        .setConstraints(constraints)
+        .build()
+
+      WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        NightlyAppUpdateWorker.WORK_NAME_NIGHTLY_UPDATE,
+        ExistingPeriodicWorkPolicy.KEEP,
+        nightlyUpdateWork
+      )
+      Log.d(TAG, "Scheduled nightly app update WorkManager check (initialDelay=${initialDelayMillis / 60000}m)")
+    } catch (e: Exception) {
+      Log.w(TAG, "Nightly app update WorkManager scheduling skipped: ${e.message}")
     }
   }
 
@@ -80,7 +147,7 @@ object PrayerSyncManager {
 
       WorkManager.getInstance(context).enqueueUniqueWork(
         InternetConnectedPrayerSyncWorker.WORK_NAME,
-        ExistingWorkPolicy.REPLACE,
+        ExistingWorkPolicy.KEEP,
         internetSyncWork
       )
       Log.d(TAG, "WorkManager internet-connected sync task scheduled")
@@ -152,7 +219,32 @@ object PrayerSyncManager {
   }
 
   /**
-   * Performs the daily check: updates prayer timings and checks for app updates.
+   * Enqueues a connected WorkManager sync specifically for moon-sighting transition evenings
+   * (Ramadan start/end and Eid al-Fitr / Eid al-Adha), keeping background work event-driven and battery-safe.
+   */
+  fun enqueueMoonSightingSync(context: Context) {
+    try {
+      val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+
+      val workRequest = OneTimeWorkRequestBuilder<InternetConnectedPrayerSyncWorker>()
+        .setConstraints(constraints)
+        .build()
+
+      WorkManager.getInstance(context).enqueueUniqueWork(
+        "${InternetConnectedPrayerSyncWorker.WORK_NAME}_moon_sighting",
+        ExistingWorkPolicy.REPLACE,
+        workRequest
+      )
+      Log.d(TAG, "Enqueued non-blocking WorkManager moon-sighting sync")
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to enqueue moon-sighting sync: ${e.message}")
+    }
+  }
+
+  /**
+   * Performs the daily check: updates prayer timings, syncs auto moon-sighting adjustment, and refreshes widgets.
    * Runs during any idle time of the day; if idle time is not found, runs once per day
    * during prayer notification delivery.
    */
@@ -160,27 +252,29 @@ object PrayerSyncManager {
     recordDailyCheck(context)
     Log.d(TAG, "Executing daily check & timing update. Trigger: $triggerSource")
 
-    // 1. Refresh prayer timings
+    // 1. Refresh prayer timings and force daily moon-sighting / Solar-Sweep refresh
     try {
       val city = getSelectedCity(context)
-      syncNow(context, city)
-      Log.d(TAG, "Daily prayer timings updated successfully ($triggerSource)")
+      if (com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(context)) {
+        com.example.util.HijriDateHelper.syncAutoAdjustment(
+          context = context,
+          city = city.name,
+          country = city.country,
+          force = true,
+          latitude = city.latitude,
+          longitude = city.longitude,
+          timeZoneId = city.timeZoneId
+        )
+      }
+      syncNow(context, city, allowRecentCatchUp = true)
+      com.example.util.WidgetThemeHelper.updateAllAppWidgets(context)
+      Log.d(TAG, "Daily prayer timings and Hijri adjustment updated successfully ($triggerSource)")
     } catch (e: Exception) {
       Log.w(TAG, "Failed to update prayer timings during $triggerSource: ${e.message}")
     }
 
-    // 2. Check for App Updates
-    try {
-      val updateInfo = AppUpdateManager.checkForUpdates(context)
-      if (updateInfo.hasUpdate) {
-        Log.d(TAG, "App update found during $triggerSource: v${updateInfo.latestVersionName}")
-        AppUpdateManager.showUpdateNotification(context, updateInfo)
-      } else {
-        Log.d(TAG, "App is up to date ($triggerSource)")
-      }
-    } catch (e: Exception) {
-      Log.w(TAG, "App update check failed during $triggerSource: ${e.message}")
-    }
+    // 2. App updates are checked exclusively via NightlyAppUpdateWorker (8 PM - 5 AM, max once/day)
+    // or manual user tap in Settings to respect GitHub API rate limits and sleep hours.
 
     // 3. Feature tips discovery notifications are delivered at dedicated non-conflicting times via AlarmManager.
     // Strictly avoid sending during prayer notification delivery or anywhere near prayer times.
@@ -208,13 +302,14 @@ object PrayerSyncManager {
   }
 
   fun saveSelectedCity(context: Context, city: CityLocation) {
+    val canonical = PresetCities.canonicalize(city)
     val prefs = context.getSharedPreferences(IdlePrayerSyncWorker.PREFS_NAME, Context.MODE_PRIVATE)
     prefs.edit()
-      .putString(IdlePrayerSyncWorker.KEY_CITY_NAME, city.name)
-      .putString(IdlePrayerSyncWorker.KEY_COUNTRY_NAME, city.country)
-      .putFloat(IdlePrayerSyncWorker.KEY_LAT, city.latitude.toFloat())
-      .putFloat(IdlePrayerSyncWorker.KEY_LNG, city.longitude.toFloat())
-      .putString(IdlePrayerSyncWorker.KEY_TIMEZONE, city.timeZoneId)
+      .putString(IdlePrayerSyncWorker.KEY_CITY_NAME, canonical.name)
+      .putString(IdlePrayerSyncWorker.KEY_COUNTRY_NAME, canonical.country)
+      .putFloat(IdlePrayerSyncWorker.KEY_LAT, canonical.latitude.toFloat())
+      .putFloat(IdlePrayerSyncWorker.KEY_LNG, canonical.longitude.toFloat())
+      .putString(IdlePrayerSyncWorker.KEY_TIMEZONE, canonical.timeZoneId)
       .apply()
   }
 
@@ -225,15 +320,35 @@ object PrayerSyncManager {
     val lat = prefs.getFloat(IdlePrayerSyncWorker.KEY_LAT, CityLocation.DEFAULT_CITY.latitude.toFloat()).toDouble()
     val lng = prefs.getFloat(IdlePrayerSyncWorker.KEY_LNG, CityLocation.DEFAULT_CITY.longitude.toFloat()).toDouble()
     val tz = prefs.getString(IdlePrayerSyncWorker.KEY_TIMEZONE, CityLocation.DEFAULT_CITY.timeZoneId) ?: CityLocation.DEFAULT_CITY.timeZoneId
-    return CityLocation(name, country, lat, lng, tz)
+    return PresetCities.canonicalize(CityLocation(name, country, lat, lng, tz))
   }
 
   /**
    * Synchronizes prayer times immediately (e.g. on first launch or city change),
    * saves to Room, and sets up exact alarms for today.
    */
-  suspend fun syncNow(context: Context, city: CityLocation): PrayerEntity = withContext(Dispatchers.IO) {
+  suspend fun syncNow(
+    context: Context,
+    rawCity: CityLocation,
+    allowRecentCatchUp: Boolean = false
+  ): PrayerEntity = withContext(Dispatchers.IO) {
+    val city = PresetCities.canonicalize(rawCity)
     saveSelectedCity(context, city)
+
+    val prefs = context.getSharedPreferences(IdlePrayerSyncWorker.PREFS_NAME, Context.MODE_PRIVATE)
+    val targetSignature = buildCalculationSignature(city)
+    val previousSignature = prefs.getString(KEY_LAST_CALC_SIGNATURE, null)
+    val signatureChanged = previousSignature != targetSignature
+    if (signatureChanged) {
+      try {
+        PrayerDatabase.getDatabase(context).prayerDao().clearAllPrayers()
+        Log.d(TAG, "Cleared stale prayer cache due to signature update: $targetSignature")
+      } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Log.w(TAG, "Failed to clear stale prayer cache: ${e.message}")
+      }
+    }
+
     val cityTz = TimeZone.getTimeZone(city.timeZoneId)
     val todayDateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
       timeZone = cityTz
@@ -241,6 +356,8 @@ object PrayerSyncManager {
 
     var entity: PrayerEntity? = null
     val aladhanMethod = PrayerApiService.getAladhanMethodForCountry(city.country)
+    val localCalendarMethod = PrayerApiService.getLocalCalendarMethodIfAuthoritative(city.country)
+    val apiCalendarMethod = localCalendarMethod ?: "HJCoSA"
 
     val isInternetPermitted = com.example.util.DataSaverManager.isInternetAllowed(context)
 
@@ -254,13 +371,24 @@ object PrayerSyncManager {
               timestamp = System.currentTimeMillis() / 1000,
               latitude = city.latitude,
               longitude = city.longitude,
-              method = aladhanMethod
+              method = aladhanMethod,
+              calendarMethod = apiCalendarMethod
             )
           } catch (_: Exception) {
-            apiService.getTimingsByCity(city = city.name, country = city.country, method = aladhanMethod)
+            apiService.getTimingsByCity(
+              city = city.name,
+              country = city.country,
+              method = aladhanMethod,
+              calendarMethod = apiCalendarMethod
+            )
           }
         } else {
-          apiService.getTimingsByCity(city = city.name, country = city.country, method = aladhanMethod)
+          apiService.getTimingsByCity(
+            city = city.name,
+            country = city.country,
+            method = aladhanMethod,
+            calendarMethod = apiCalendarMethod
+          )
         }
         val timings = response.data?.timings
         val hijriData = response.data?.date?.hijri
@@ -269,15 +397,31 @@ object PrayerSyncManager {
           val month = hijriData.month?.number
           val year = hijriData.year?.trim()?.toIntOrNull()
           if (day != null && month != null && year != null) {
-            com.example.util.HijriDateHelper.processAndStoreLiveHijriDate(
-              context = context,
-              city = city.name,
-              country = city.country,
-              liveHijriDay = day,
-              liveHijriMonth = month,
-              liveHijriYear = year
-            )
+            if (localCalendarMethod != null) {
+              if (localCalendarMethod == "HJCoSA") {
+                com.example.util.HijriDateHelper.saveSaudiLiveAnchor(context, day, month, year)
+              }
+              com.example.util.HijriDateHelper.processAndStoreLiveHijriDate(
+                context = context,
+                city = city.name,
+                country = city.country,
+                liveHijriDay = day,
+                liveHijriMonth = month,
+                liveHijriYear = year,
+                sourceLabel = "Local Sighting ($localCalendarMethod: ${city.name})"
+              )
+            } else {
+              // No authoritative local sighting feed for this country: use HJCoSA only as Wave-1 anchor,
+              // then resolve the regional date via Saudi -> West -> East Solar-Sweep.
+              com.example.util.HijriDateHelper.saveSaudiLiveAnchor(context, day, month, year)
+              com.example.util.HijriDateHelper.markOnlineSyncCompleted(context, city.name, city.country)
+              com.example.util.HijriDateHelper.resolveSolarSweepForCity(context, city)
+            }
+          } else {
+            com.example.util.HijriDateHelper.resolveSolarSweepForCity(context, city)
           }
+        } else {
+          com.example.util.HijriDateHelper.resolveSolarSweepForCity(context, city)
         }
         if (timings != null && timings.fajr != null) {
           entity = PrayerEntity(
@@ -295,23 +439,33 @@ object PrayerSyncManager {
           )
         }
       } catch (_: Exception) {
-        // Offline fallback
+        // Offline fallback: refresh Solar-Sweep so auto Hijri date stays accurate without network
+        try {
+          com.example.util.HijriDateHelper.resolveSolarSweepForCity(context, city)
+        } catch (_: Exception) {}
       }
+    } else {
+      // Data Saver or offline mode: keep auto Solar-Sweep Hijri date up to date
+      try {
+        com.example.util.HijriDateHelper.resolveSolarSweepForCity(context, city)
+      } catch (_: Exception) {}
     }
 
     if (entity == null) {
-      // Check if we already have valid prayer times stored in Room for today.
-      // If already present, PRESERVE THEM! Never overwrite with an offline approximation
-      // so that online and offline times stay 100% identical.
-      val existing = try {
-        val db = PrayerDatabase.getDatabase(context)
-        db.prayerDao().getPrayerTimesForDateSync(todayDateStr)
-      } catch (_: Exception) { null }
+      // Check if we already have valid, up-to-date prayer times stored in Room for today.
+      // Preserve fresh entries (v2 offline or Cloud API for current city/coordinates),
+      // while automatically replacing stale v1 entries.
+      val existing = if (!signatureChanged) {
+        try {
+          val db = PrayerDatabase.getDatabase(context)
+          db.prayerDao().getPrayerTimesForDateSync(todayDateStr)
+        } catch (_: Exception) { null }
+      } else {
+        null
+      }
 
-      if (existing != null && existing.city.equals(city.name, ignoreCase = true) &&
-        existing.fajr.isNotBlank() && existing.dhuhr.isNotBlank() && existing.maghrib.isNotBlank()
-      ) {
-        entity = existing
+      if (isCachedEntityFreshForCity(existing, city)) {
+        entity = existing!!
       } else {
         val cal = Calendar.getInstance(cityTz)
         val year = cal.get(Calendar.YEAR)
@@ -341,7 +495,7 @@ object PrayerSyncManager {
           maghrib = calc.maghrib,
           isha = calc.isha,
           lastSyncedAt = System.currentTimeMillis(),
-          syncSource = "Astronomical Solar Engine (Accurate Offline)"
+          syncSource = OFFLINE_SYNC_SOURCE_V2
         )
       }
     }
@@ -373,9 +527,9 @@ object PrayerSyncManager {
           cal.add(Calendar.DAY_OF_YEAR, 1)
           val futureDateStr = dateFormat.format(cal.time)
 
-          // Only pre-calculate if the date does not already have an entry
+          // Only skip if the date already has a fresh v2/cloud entry for this city
           val alreadyPresent = db.prayerDao().getPrayerTimesForDateSync(futureDateStr)
-          if (alreadyPresent != null && alreadyPresent.city.equals(city.name, ignoreCase = true)) {
+          if (isCachedEntityFreshForCity(alreadyPresent, city)) {
             continue
           }
 
@@ -402,12 +556,15 @@ object PrayerSyncManager {
             maghrib = futureCalc.maghrib,
             isha = futureCalc.isha,
             lastSyncedAt = System.currentTimeMillis(),
-            syncSource = "Astronomical Solar Engine (Accurate Offline)"
+            syncSource = OFFLINE_SYNC_SOURCE_V2
           )
           futureEntities.add(futureEntity)
         }
         if (futureEntities.isNotEmpty()) {
           db.prayerDao().insertAll(futureEntities)
+        }
+        if (signatureChanged) {
+          prefs.edit().putString(KEY_LAST_CALC_SIGNATURE, targetSignature).apply()
         }
       } catch (e: Exception) {
         if (e is CancellationException) throw e
@@ -415,7 +572,7 @@ object PrayerSyncManager {
       }
 
       try {
-        PrayerAlarmScheduler.scheduleUpcomingAlarms(context, entity)
+        PrayerAlarmScheduler.scheduleUpcomingAlarms(context, entity, allowRecentCatchUp = allowRecentCatchUp)
       } catch (e: Exception) {
         if (e is CancellationException) throw e
         Log.e(TAG, "Failed to schedule upcoming alarms after sync", e)

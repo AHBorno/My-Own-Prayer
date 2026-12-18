@@ -18,6 +18,7 @@ import kotlin.math.tan
  * are computed accurately to the exact minute.
  */
 object AstronomicalPrayerCalculator {
+  const val ENGINE_VERSION = 2
 
   enum class CalculationMethod(
     val id: String,
@@ -32,7 +33,7 @@ object AstronomicalPrayerCalculator {
     ISNA("isna", "Islamic Society of North America", 15.0, 15.0),
     UMM_AL_QURA("umm_al_qura", "Umm Al-Qura, Makkah", 18.5, 0.0, ishaIntervalMinutes = 90),
     EGYPT("egypt", "Egyptian General Authority of Survey", 19.5, 17.5),
-    GULF("gulf", "Gulf / UAE Region", 18.2, 0.0, ishaIntervalMinutes = 90),
+    GULF("gulf", "Gulf / UAE Region", 19.5, 0.0, ishaIntervalMinutes = 90),
     KUWAIT("kuwait", "Kuwait", 18.0, 17.5),
     QATAR("qatar", "Qatar", 18.0, 0.0, ishaIntervalMinutes = 90),
     SINGAPORE("singapore", "Singapore / MUIS & Malaysia", 20.0, 18.0),
@@ -54,7 +55,7 @@ object AstronomicalPrayerCalculator {
             c.contains("somalia") || c.contains("yemen") || c.contains("syria") ||
             c.contains("lebanon") || c.contains("jordan") || c.contains("palestine") ||
             c.contains("iraq") -> EGYPT
-          c.contains("turkey") -> TURKEY
+          c.contains("turkey") || c.contains("türkiye") || c.contains("turkiye") -> TURKEY
           c.contains("malaysia") || c.contains("singapore") || c.contains("indonesia") ||
             c.contains("brunei") || c.contains("thailand") || c.contains("philippines") -> SINGAPORE
           c.contains("united states") || c.contains("usa") || c.contains("canada") -> ISNA
@@ -97,6 +98,25 @@ object AstronomicalPrayerCalculator {
     return SolarPosition(declination, eqOfTime)
   }
 
+  private fun midDay(baseJd: Double, timeHour: Double): Double {
+    val pos = getSunPosition(baseJd + timeHour / 24.0)
+    return fixHour(12.0 - pos.equationOfTime)
+  }
+
+  private fun sunAngleTime(
+    baseJd: Double,
+    lat: Double,
+    angle: Double,
+    timeHour: Double,
+    counterClockwise: Boolean
+  ): Double {
+    val pos = getSunPosition(baseJd + timeHour / 24.0)
+    val noon = fixHour(12.0 - pos.equationOfTime)
+    val ha = calculateHourAngle(lat, pos.declination, angle)
+    if (ha.isNaN()) return Double.NaN
+    return noon + if (counterClockwise) -ha else ha
+  }
+
   /**
    * Calculates times for given latitude, longitude, timezone offset (hours),
    * year, month (1-12), day.
@@ -111,49 +131,45 @@ object AstronomicalPrayerCalculator {
     method: CalculationMethod = CalculationMethod.MWL,
     asrJuristic: AsrJuristicMethod = AsrJuristicMethod.HANAFI
   ): CalculatedTimes {
-    // 1. Base Julian Date at 00:00 UTC
+    // 1. Base Julian Date at 00:00 Local Mean Time (matching PrayTimes / AlAdhan)
     val baseJd = getJulianDate(year, month, day) - (lng / (15.0 * 24.0))
+    val tzLngAdjust = timezoneOffsetHours - (lng / 15.0)
 
-    // 2. Solar Noon (Local time)
-    val noonPos = getSunPosition(baseJd + 0.5)
-    val solarNoon = fixHour(12.0 + timezoneOffsetHours - (lng / 15.0) - noonPos.equationOfTime)
-    val dhuhrTime = solarNoon + (method.dhuhrMinutesAdjustment / 60.0)
+    // 2. Solar Noon / Dhuhr
+    val rawNoon = midDay(baseJd, 12.0)
+    val dhuhr = rawNoon + tzLngAdjust + (method.dhuhrMinutesAdjustment / 60.0)
 
-    // 3. Sunrise & Sunset (Horizon angle = 0.8333 deg)
-    val sunHorizonAngle = 0.8333
-    val srPos = getSunPosition(baseJd + 6.0 / 24.0)
-    val srHA = calculateHourAngle(lat, srPos.declination, sunHorizonAngle)
-    val sunrise = if (srHA.isNaN()) solarNoon - 6.0 else solarNoon - srHA
+    // 3. Sunrise & Sunset (Standard horizon refraction + solar radius = 0.833 deg)
+    val sunHorizonAngle = 0.833
+    val rawSunrise = sunAngleTime(baseJd, lat, sunHorizonAngle, 6.0, counterClockwise = true)
+    val sunrise = (if (rawSunrise.isNaN()) rawNoon - 6.0 else rawSunrise) + tzLngAdjust
 
-    val ssPos = getSunPosition(baseJd + 18.0 / 24.0)
-    val ssHA = calculateHourAngle(lat, ssPos.declination, sunHorizonAngle)
-    val sunset = if (ssHA.isNaN()) solarNoon + 6.0 else solarNoon + ssHA
+    val rawSunset = sunAngleTime(baseJd, lat, sunHorizonAngle, 18.0, counterClockwise = false)
+    val sunset = (if (rawSunset.isNaN()) rawNoon + 6.0 else rawSunset) + tzLngAdjust
 
     // 4. Fajr
-    val fajrPos = getSunPosition(baseJd + 4.5 / 24.0)
-    val fajrHA = calculateHourAngle(lat, fajrPos.declination, method.fajrAngle)
-    val fajr = if (fajrHA.isNaN()) solarNoon - 7.5 else solarNoon - fajrHA
+    val rawFajr = sunAngleTime(baseJd, lat, method.fajrAngle, 5.0, counterClockwise = true)
+    val fajr = (if (rawFajr.isNaN()) rawNoon - 7.5 else rawFajr) + tzLngAdjust
 
     // 5. Asr
-    val asrPos = getSunPosition(baseJd + 15.0 / 24.0)
+    val asrPos = getSunPosition(baseJd + 13.0 / 24.0)
     val shadowLen = asrJuristic.shadowFactor + tan(degToRad(abs(lat - asrPos.declination)))
     val asrAltitude = radToDeg(atan(1.0 / shadowLen))
-    val asrHA = calculateHourAngle(lat, asrPos.declination, -asrAltitude)
-    val asr = if (asrHA.isNaN()) solarNoon + 3.25 else solarNoon + asrHA
+    val rawAsr = sunAngleTime(baseJd, lat, -asrAltitude, 13.0, counterClockwise = false)
+    val asr = (if (rawAsr.isNaN()) rawNoon + 3.25 else rawAsr) + tzLngAdjust
 
     // 6. Isha
     val isha = if (method.ishaIntervalMinutes != null) {
       sunset + (method.ishaIntervalMinutes / 60.0)
     } else {
-      val ishaPos = getSunPosition(baseJd + 19.5 / 24.0)
-      val ishaHA = calculateHourAngle(lat, ishaPos.declination, method.ishaAngle)
-      if (ishaHA.isNaN()) solarNoon + 7.5 else solarNoon + ishaHA
+      val rawIsha = sunAngleTime(baseJd, lat, method.ishaAngle, 18.0, counterClockwise = false)
+      (if (rawIsha.isNaN()) rawNoon + 7.5 else rawIsha) + tzLngAdjust
     }
 
     return CalculatedTimes(
       fajr = formatTime(fajr),
       sunrise = formatTime(sunrise),
-      dhuhr = formatTime(dhuhrTime),
+      dhuhr = formatTime(dhuhr),
       asr = formatTime(asr),
       maghrib = formatTime(sunset),
       isha = formatTime(isha)

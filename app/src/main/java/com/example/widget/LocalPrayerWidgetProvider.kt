@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
 import android.widget.RemoteViews
@@ -14,6 +15,8 @@ import com.example.R
 import com.example.data.model.PrayerType
 import com.example.util.AppLanguageHelper
 import com.example.util.LocalPrayerManager
+import com.example.util.WidgetAppearanceMode
+import com.example.util.WidgetThemeHelper
 
 class LocalPrayerWidgetProvider : AppWidgetProvider() {
 
@@ -52,11 +55,8 @@ class LocalPrayerWidgetProvider : AppWidgetProvider() {
 
       // Bound prayer name & time size by both row height and row width so nothing cuts off vertically or horizontally
       val maxPrayerSpByWidth = (minW - 24f) / 9.8f
-      val maxPrayerSpByHeight = ((minH - 54f) / 5f) * 0.68f
+      val maxPrayerSpByHeight = ((minH - 46f) / 5f) * 0.68f
       val prayerSizeSp = minOf(maxPrayerSpByWidth, maxPrayerSpByHeight).coerceIn(12.5f, 26f)
-
-      val maxFooterSpByWidth = (minW - 24f) / 14.5f
-      val footerSizeSp = minOf(maxFooterSpByWidth, prayerSizeSp * 0.66f).coerceIn(8.5f, 15f)
 
       val title = when (lang) {
         "bn" -> "মসজিদের জামাতের সময়"
@@ -64,17 +64,8 @@ class LocalPrayerWidgetProvider : AppWidgetProvider() {
         else -> "Local Mosque Timings"
       }
 
-      val footer = when (lang) {
-        "bn" -> "রিড-অনলি • অ্যাপ খুলতে ট্যাপ করুন"
-        "ar" -> "للقراءة فقط • انقر لفتح التطبيق"
-        else -> "Read-only • Tap to open app"
-      }
-
       views.setTextViewText(R.id.widget_title, title)
       views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, titleSizeSp)
-
-      views.setTextViewText(R.id.widget_footer, footer)
-      views.setTextViewTextSize(R.id.widget_footer, TypedValue.COMPLEX_UNIT_SP, footerSizeSp)
 
       // Map each of the 5 prayers to its name and time TextViews
       val prayers = listOf(
@@ -85,12 +76,29 @@ class LocalPrayerWidgetProvider : AppWidgetProvider() {
         Pair("Isha", Pair(R.id.widget_isha_name, R.id.widget_isha_time))
       )
 
+      val mode = WidgetThemeHelper.resolveWidgetAppearance(context)
+      val bgRes = when (mode) {
+        WidgetAppearanceMode.LIGHT -> R.drawable.widget_background_light
+        WidgetAppearanceMode.DARK_OLED_BLACK -> R.drawable.widget_background_oled
+        WidgetAppearanceMode.DARK_NORMAL -> R.drawable.widget_background
+      }
+      val isLight = mode == WidgetAppearanceMode.LIGHT
+      val titleColor = Color.parseColor(if (isLight) "#047857" else "#34D399")
+      val iconColor = Color.parseColor(if (isLight) "#047857" else "#10B981")
+      val nameColor = Color.parseColor(if (isLight) "#1E293B" else "#F1F5F9")
+      val timeColor = Color.parseColor(if (isLight) "#0F172A" else "#FFFFFF")
+
+      views.setInt(R.id.widget_root, "setBackgroundResource", bgRes)
+      views.setInt(R.id.widget_icon, "setColorFilter", iconColor)
+      views.setTextColor(R.id.widget_title, titleColor)
+
       for ((prayerName, viewsPair) in prayers) {
         val (nameViewId, timeViewId) = viewsPair
         val prayerType = PrayerType.fromName(prayerName)
         val localizedName = prayerType?.getLocalizedName(lang) ?: prayerName
         views.setTextViewText(nameViewId, localizedName)
         views.setTextViewTextSize(nameViewId, TypedValue.COMPLEX_UNIT_SP, prayerSizeSp)
+        views.setTextColor(nameViewId, nameColor)
 
         val timeFormatted = LocalPrayerManager.getLocalTimeFormatted(context, prayerName)
 
@@ -100,11 +108,12 @@ class LocalPrayerWidgetProvider : AppWidgetProvider() {
           views.setTextViewText(timeViewId, "--:--")
         }
         views.setTextViewTextSize(timeViewId, TypedValue.COMPLEX_UNIT_SP, prayerSizeSp)
+        views.setTextColor(timeViewId, timeColor)
       }
 
       // Read-only: Tapping anywhere opens the app to the Local Prayer Timings screen/dialog
       val openAppIntent = Intent(context, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra("OPEN_LOCAL_PRAYERS", true)
         putExtra("SOURCE", "LOCAL_PRAYER_WIDGET")
       }

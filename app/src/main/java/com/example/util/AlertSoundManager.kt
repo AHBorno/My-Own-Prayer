@@ -112,7 +112,9 @@ object AlertSoundManager {
     try {
       val file = File(context.filesDir, CUSTOM_SOUND_FILE_NAME)
       if (isCustomSoundEnabled(context) && file.exists() && file.length() > 0) {
+        val appContext = context.applicationContext
         val player = MediaPlayer().apply {
+          setWakeMode(appContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
           setAudioAttributes(
             AudioAttributes.Builder()
               .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -130,20 +132,32 @@ object AlertSoundManager {
             }
             onCompletion?.invoke()
           }
+          setOnErrorListener { mp, _, _ ->
+            try {
+              mp.release()
+            } catch (_: Exception) {}
+            if (previewMediaPlayer === mp) {
+              previewMediaPlayer = null
+            }
+            onCompletion?.invoke()
+            true
+          }
           start()
         }
         previewMediaPlayer = player
       } else {
         // Fallback to default notification sound
+        val appContext = context.applicationContext
         val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val player = MediaPlayer().apply {
+          setWakeMode(appContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
           setAudioAttributes(
             AudioAttributes.Builder()
               .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
               .setUsage(AudioAttributes.USAGE_NOTIFICATION)
               .build()
           )
-          setDataSource(context, defaultSoundUri)
+          setDataSource(appContext, defaultSoundUri)
           prepare()
           setOnCompletionListener {
             try {
@@ -153,6 +167,16 @@ object AlertSoundManager {
               previewMediaPlayer = null
             }
             onCompletion?.invoke()
+          }
+          setOnErrorListener { mp, _, _ ->
+            try {
+              mp.release()
+            } catch (_: Exception) {}
+            if (previewMediaPlayer === mp) {
+              previewMediaPlayer = null
+            }
+            onCompletion?.invoke()
+            true
           }
           start()
         }

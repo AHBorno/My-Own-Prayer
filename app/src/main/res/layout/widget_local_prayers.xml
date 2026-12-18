@@ -208,17 +208,4 @@
 
     </LinearLayout>
 
-    <!-- Footer: Read-only hint -->
-    <TextView
-        android:id="@+id/widget_footer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        android:maxLines="1"
-        android:text="Read-only • Tap to open app"
-        android:textColor="#94A3B8"
-        android:textSize="9.5sp" />
-
 </LinearLayout>

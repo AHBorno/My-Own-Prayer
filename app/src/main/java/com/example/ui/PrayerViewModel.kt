@@ -1,11 +1,23 @@
 package com.example.ui
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.alarm.PrayerAlarmScheduler
+import com.example.cloud.CloudFetchResult
+import com.example.cloud.CloudPreferencesRepository
+import com.example.cloud.CloudPushResult
+import com.example.cloud.CloudSyncConflictData
+import com.example.cloud.CloudSyncCoordinator
+import com.example.cloud.CloudSyncSchema
+import com.example.cloud.CloudSyncUiState
+import com.example.cloud.GoogleAuthManager
+import com.example.cloud.GoogleSignInOutcome
+import com.example.worker.CloudSyncCompletionWorker
+import com.google.firebase.firestore.ListenerRegistration
 import com.example.data.local.PrayerEntity
 import com.example.data.model.CityLocation
 import com.example.data.model.ForbiddenTimeItem
@@ -15,17 +27,23 @@ import com.example.data.model.SolarTimes
 import com.example.repository.PrayerRepository
 import com.example.update.AppUpdateInfo
 import com.example.update.AppUpdateManager
+import com.example.util.AppLanguageHelper
 import com.example.util.LocationHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 @Immutable
 data class PrayerUiState(
@@ -64,25 +82,38 @@ data class PrayerUiState(
   val showFeatureTipsDialog: Boolean = false,
   val showMosqueFinderDialog: Boolean = false,
   val showLocalPrayerDialog: Boolean = false,
+  val showCloudSyncDialog: Boolean = false,
   val appLanguage: String = "en",
   val appTheme: String = "system",
   val isDataSaverEnabled: Boolean = false,
+  val isDataSaverBlocked: Boolean = false,
   val notificationPriority: String = "high",
   val hijriAdjustmentDays: Int = 2,
   val isHijriAutoAdjustment: Boolean = true,
   val showFirstLaunchSetup: Boolean = false,
   val showSupportPopup: Boolean = false,
-  val showSettingsScreen: Boolean = false
+  val showSettingsScreen: Boolean = false,
+  val cloudSync: CloudSyncUiState = CloudSyncUiState()
 )
 
 class PrayerViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = PrayerRepository(application)
+  private val cloudRepository = CloudPreferencesRepository(application)
+  private val localMutationVersion = AtomicLong(0L)
+  private var cloudSnapshotListener: ListenerRegistration? = null
+  private var listeningCloudUid: String? = null
+  private var activeCloudJob: Job? = null
+  @Volatile
+  private var isUiBackgrounded: Boolean = false
+  @Volatile
+  private var lastRemoteOverwriteCheckMillis: Long = 0L
 
   private val _uiState = MutableStateFlow(
     PrayerUiState(
       appLanguage = repository.getAppLanguage(),
       appTheme = repository.getAppTheme(),
       isDataSaverEnabled = repository.isDataSaverEnabled(),
+      isDataSaverBlocked = com.example.util.DataSaverManager.isBlockedByDataSaver(application),
       notificationPriority = repository.getNotificationPriority(),
       isOnline = com.example.util.NetworkConnectivityMonitor.isOnlineNow(application),
       previewRamadanMode = repository.isPreviewRamadanMode(),
@@ -150,6 +181,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   fun refreshLocalPrayers() {
     localCacheDirty = true
     currentEntity?.let { updatePrayerList(it) }
+    markLocalPrefsModifiedAndSync()
   }
 
   fun openQibla() {
@@ -208,6 +240,14 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { it.copy(showFeatureTipsDialog = false) }
   }
 
+  fun openCloudSync() {
+    _uiState.update { it.copy(showCloudSyncDialog = true) }
+  }
+
+  fun closeCloudSync() {
+    _uiState.update { it.copy(showCloudSyncDialog = false) }
+  }
+
   fun triggerNextFeatureTipNotification() {
     val tip = com.example.util.FeatureNotificationHelper.sendNextFeatureTipNow(getApplication())
     val lang = _uiState.value.appLanguage
@@ -240,6 +280,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
   private var currentEntity: PrayerEntity? = null
   private var syncJob: Job? = null
+  private var signInJob: Job? = null
 
   private val todayDateFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
   private var cachedEnabledPrayers: Set<String>? = null
@@ -275,14 +316,27 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       )
     }
 
-    // Automatically sync live moon sighting adjustment for saved city
+    // Automatically sync live moon sighting / solar-sweep adjustment for saved city
     viewModelScope.launch {
-      val syncedAdj = com.example.util.HijriDateHelper.syncAutoAdjustment(application, savedCity.name, savedCity.country)
+      val prevAdj = _uiState.value.hijriAdjustmentDays
+      val syncedAdj = com.example.util.HijriDateHelper.syncAutoAdjustment(
+        context = application,
+        city = savedCity.name,
+        country = savedCity.country,
+        latitude = savedCity.latitude,
+        longitude = savedCity.longitude,
+        timeZoneId = savedCity.timeZoneId
+      )
       _uiState.update {
         it.copy(
           hijriAdjustmentDays = syncedAdj,
           isHijriAutoAdjustment = com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(application)
         )
+      }
+      if (syncedAdj != prevAdj) {
+        currentEntity?.let { updatePrayerList(it) }
+        PrayerAlarmScheduler.scheduleUpcomingAlarms(application)
+        com.example.widget.HijriDateWidgetProvider.updateAllWidgets(application)
       }
     }
 
@@ -298,28 +352,98 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       }
     }
 
-    // Observe real-time network connectivity changes
+    // Observe real-time network connectivity & Data Saver transitions
     viewModelScope.launch {
       com.example.util.NetworkConnectivityMonitor.isOnline.collect { online ->
-        _uiState.update { it.copy(isOnline = online) }
+        val blocked = com.example.util.DataSaverManager.isBlockedByDataSaver(getApplication())
+        if (CloudSyncCoordinator.isAppInForeground) {
+          cloudRepository.syncFirestoreNetworkWithDataSaver()
+          if (blocked) {
+            detachForegroundCloudListener()
+          } else {
+            GoogleAuthManager.getCurrentUser()?.let { attachForegroundCloudListener(it.uid) }
+          }
+        }
+        _uiState.update { it.copy(isOnline = online, isDataSaverBlocked = blocked) }
+      }
+    }
+    viewModelScope.launch {
+      com.example.util.NetworkConnectivityMonitor.networkStateVersion.collect {
+        val online = com.example.util.NetworkConnectivityMonitor.isOnlineNow(getApplication())
+        val blocked = com.example.util.DataSaverManager.isBlockedByDataSaver(getApplication())
+        if (CloudSyncCoordinator.isAppInForeground) {
+          cloudRepository.syncFirestoreNetworkWithDataSaver()
+        }
+        _uiState.update { it.copy(isOnline = online, isDataSaverBlocked = blocked) }
       }
     }
 
-    // Immediately update prayer timings when the device connects to the internet!
+    // Immediately update prayer timings and flush queued cloud sync when allowed internet returns (e.g. Wi-Fi)
     viewModelScope.launch {
       com.example.util.NetworkConnectivityMonitor.internetRestoredEvents.collect {
-        val city = _uiState.value.currentCity
-        syncToday(city = city, fromInternetRestored = true)
+        if (!com.example.util.DataSaverManager.isBlockedByDataSaver(getApplication())) {
+          if (CloudSyncCoordinator.isAppInForeground) {
+            cloudRepository.syncFirestoreNetworkWithDataSaver()
+          }
+          val city = _uiState.value.currentCity
+          syncToday(city = city, fromInternetRestored = true)
+          if (CloudSyncCoordinator.isAppInForeground) {
+            GoogleAuthManager.getCurrentUser()?.let { attachForegroundCloudListener(it.uid) }
+            checkRemoteOverwriteAndSync(forceRemoteCheck = true)
+          }
+        }
       }
     }
 
-    // Start 1-second ticker for live countdown, solar transitions, and forbidden times check
+    CloudSyncCoordinator.setAppInForeground(true)
+    refreshCloudAuthState()
+    loadCloudFilesOnAppOpen(forceRemoteCheck = true)
+    viewModelScope.launch(Dispatchers.IO) {
+      cloudRepository.warmUp(connectNetwork = !com.example.util.DataSaverManager.isBlockedByDataSaver(application))
+      GoogleAuthManager.warmUp(getApplication())
+    }
+
+    // Start 1-second ticker for live countdown, solar transitions, forbidden times, and local midnight rollover
     viewModelScope.launch {
+      val localDayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+      var lastLocalDayKey = localDayFmt.format(Date())
       while (true) {
         val city = _uiState.value.currentCity
+        val now = Date()
+        val localDayKey = localDayFmt.format(now)
+        if (localDayKey != lastLocalDayKey) {
+          lastLocalDayKey = localDayKey
+          viewModelScope.launch {
+            val prevAdj = _uiState.value.hijriAdjustmentDays
+            if (com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(application)) {
+              val syncedAdj = com.example.util.HijriDateHelper.syncAutoAdjustment(
+                context = application,
+                city = city.name,
+                country = city.country,
+                force = true,
+                latitude = city.latitude,
+                longitude = city.longitude,
+                timeZoneId = city.timeZoneId
+              )
+              _uiState.update {
+                it.copy(
+                  hijriAdjustmentDays = syncedAdj,
+                  isHijriAutoAdjustment = true
+                )
+              }
+              if (syncedAdj != prevAdj) {
+                currentEntity?.let { updatePrayerList(it) }
+                PrayerAlarmScheduler.scheduleUpcomingAlarms(application)
+              }
+            } else {
+              refreshHijriAdjustment()
+            }
+            com.example.widget.HijriDateWidgetProvider.updateAllWidgets(application)
+          }
+        }
         val cityTz = java.util.TimeZone.getTimeZone(city.timeZoneId)
         todayDateFormatter.timeZone = cityTz
-        val todayStr = todayDateFormatter.format(Date())
+        val todayStr = todayDateFormatter.format(now)
         val entity = currentEntity
         if (entity != null) {
           if (entity.date != todayStr && syncJob?.isActive != true) {
@@ -331,12 +455,958 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         delay(1000)
       }
     }
+  }
 
-    // Automatically check for app updates from GitHub releases on startup
-    checkForAppUpdates(silent = true)
+  fun onAppForeground() {
+    val app = getApplication<Application>()
+    val returningFromBackground = isUiBackgrounded
+    isUiBackgrounded = false
+    CloudSyncCoordinator.setAppInForeground(true)
+
+    com.example.util.NetworkConnectivityMonitor.checkConnectivityNow(app)
+    val onlineNow = com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)
+    val dataSaverBlocked = com.example.util.DataSaverManager.isBlockedByDataSaver(app)
+    cloudRepository.syncFirestoreNetworkWithDataSaver()
+    _uiState.update {
+      it.copy(
+        isOnline = onlineNow,
+        isDataSaverBlocked = dataSaverBlocked
+      )
+    }
+    val city = _uiState.value.currentCity
+    viewModelScope.launch {
+      val prevAdj = _uiState.value.hijriAdjustmentDays
+      if (com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(app)) {
+        val syncedAdj = com.example.util.HijriDateHelper.syncAutoAdjustment(
+          context = app,
+          city = city.name,
+          country = city.country,
+          latitude = city.latitude,
+          longitude = city.longitude,
+          timeZoneId = city.timeZoneId
+        )
+        _uiState.update {
+          it.copy(
+            hijriAdjustmentDays = syncedAdj,
+            isHijriAutoAdjustment = true
+          )
+        }
+        if (syncedAdj != prevAdj) {
+          currentEntity?.let { updatePrayerList(it) }
+          PrayerAlarmScheduler.scheduleUpcomingAlarms(app)
+        }
+      } else {
+        refreshHijriAdjustment()
+      }
+      com.example.util.WidgetThemeHelper.updateAllAppWidgets(app)
+    }
+    AppUpdateManager.deliverPendingUpdateNotificationIfWindowOpen(app)
+    refreshCloudAuthState()
+    loadCloudFilesOnAppOpen(forceRemoteCheck = returningFromBackground)
+  }
+
+  fun onAppBackground() {
+    isUiBackgrounded = true
+    CloudSyncCoordinator.setAppInForeground(false)
+    detachForegroundCloudListener()
+    val syncActiveInUi = _uiState.value.cloudSync.isSyncBusy || activeCloudJob?.isActive == true
+    CloudSyncCoordinator.scheduleBackgroundCompletionOnClose(
+      context = getApplication(),
+      syncActiveInUi = syncActiveInUi
+    )
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    onAppBackground()
+  }
+
+  private fun refreshCloudAuthState() {
+    val user = GoogleAuthManager.getCurrentUser()
+    _uiState.update { state ->
+      state.copy(
+        cloudSync = state.cloudSync.copy(
+          isSignedIn = user != null,
+          uid = user?.uid,
+          email = user?.email,
+          displayName = user?.displayName,
+          hasPendingOfflineChanges = cloudRepository.hasPendingCloudUpload(),
+          lastCloudSyncMillis = cloudRepository.getLastCloudSyncMillis()
+        )
+      )
+    }
+  }
+
+  fun notifyExternalPreferenceChanged() {
+    markLocalPrefsModifiedAndSync()
+  }
+
+  private fun markLocalPrefsModifiedAndSync() {
+    localMutationVersion.incrementAndGet()
+    val isSignedIn = GoogleAuthManager.getCurrentUser() != null
+    cloudRepository.markLocalPreferenceModified(isSignedIn = isSignedIn)
+    if (isSignedIn) {
+      _uiState.update { state ->
+        state.copy(
+          cloudSync = state.cloudSync.copy(
+            conflictData = null,
+            hasPendingOfflineChanges = true
+          )
+        )
+      }
+      scheduleOrQueueCloudPush()
+    }
+  }
+
+  private fun scheduleOrQueueCloudPush() {
+    if (GoogleAuthManager.getCurrentUser() == null) return
+    if (_uiState.value.cloudSync.conflictData != null) return
+    flushPendingCloudUploadIfReady()
+  }
+
+  private fun loadCloudFilesOnAppOpen(forceRemoteCheck: Boolean) {
+    val app = getApplication<Application>()
+    val user = GoogleAuthManager.getCurrentUser() ?: run {
+      detachForegroundCloudListener()
+      return
+    }
+    if (signInJob?.isActive == true) return
+    if (_uiState.value.cloudSync.conflictData != null) return
+
+    viewModelScope.launch {
+      // 1. Load cached cloud backup from Firestore's local disk cache instantaneously (<10ms)
+      when (val cached = cloudRepository.fetchCachedCloudBackup(user.uid)) {
+        is CloudFetchResult.Found -> {
+          handleIncomingCloudSnapshot(cached.snapshot, fromCache = true)
+        }
+        else -> Unit
+      }
+
+      // 2. Attach foreground-only live snapshot listener if app is foregrounded & network permitted
+      if (CloudSyncCoordinator.isAppInForeground && !com.example.util.DataSaverManager.isBlockedByDataSaver(app)) {
+        attachForegroundCloudListener(user.uid)
+      }
+
+      // 3. Reconcile remote overwrites and flush any pending uploads
+      checkRemoteOverwriteAndSync(forceRemoteCheck = forceRemoteCheck)
+    }
+  }
+
+  private fun attachForegroundCloudListener(uid: String) {
+    if (uid.isBlank()) return
+    if (!CloudSyncCoordinator.isAppInForeground) return
+    if (listeningCloudUid == uid && cloudSnapshotListener != null) return
+    detachForegroundCloudListener()
+    listeningCloudUid = uid
+    cloudSnapshotListener = cloudRepository.observeCloudBackup(uid) { result ->
+      when (result) {
+        is CloudFetchResult.Found -> {
+          viewModelScope.launch {
+            handleIncomingCloudSnapshot(result.snapshot, fromCache = false)
+          }
+        }
+        else -> Unit
+      }
+    }
+  }
+
+  private fun detachForegroundCloudListener() {
+    cloudSnapshotListener?.remove()
+    cloudSnapshotListener = null
+    listeningCloudUid = null
+  }
+
+  private suspend fun handleIncomingCloudSnapshot(
+    snapshot: com.example.cloud.CloudBackupSnapshot,
+    fromCache: Boolean
+  ) {
+    if (signInJob?.isActive == true) return
+    if (_uiState.value.cloudSync.conflictData != null) return
+    CloudSyncCoordinator.syncMutex.withLock {
+      if (_uiState.value.cloudSync.conflictData != null) return@withLock
+      if (cloudRepository.shouldReplaceLocalWithRemoteOverwrite(snapshot)) {
+        cloudRepository.clearPendingCloudUpload()
+        applyCloudSnapshotAndRefresh(snapshot)
+        CloudSyncCompletionWorker.cancel(getApplication())
+        if (!fromCache) {
+          _uiState.update { state ->
+            state.copy(
+              testMessage = AppLanguageHelper.getString("cloud_restored_msg", state.appLanguage)
+            )
+          }
+        }
+      } else if (!cloudRepository.hasPendingCloudSyncWork() &&
+        snapshot.updatedAtMillis > _uiState.value.cloudSync.lastCloudSyncMillis
+      ) {
+        _uiState.update { state ->
+          state.copy(
+            cloudSync = state.cloudSync.copy(
+              lastCloudSyncMillis = snapshot.updatedAtMillis
+            )
+          )
+        }
+      }
+    }
+  }
+
+  /**
+   * Runs when the user opens/resumes the app or regains connectivity:
+   * 1. First checks Firestore whether another logged-in device explicitly overwrote the cloud
+   *    backup (`overwriteEpoch` > local applied epoch from a different `deviceId`).
+   * 2. If so, discards stale local pending edits and replaces everything locally from cloud.
+   * 3. Otherwise, flushes any pending offline local changes upward.
+   */
+  private fun checkRemoteOverwriteAndSync(forceRemoteCheck: Boolean) {
+    val app = getApplication<Application>()
+    GoogleAuthManager.getCurrentUser() ?: return
+    if (signInJob?.isActive == true) return
+    if (_uiState.value.cloudSync.conflictData != null) return
+    if (com.example.util.DataSaverManager.isBlockedByDataSaver(app) ||
+      !com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)
+    ) {
+      cloudRepository.syncFirestoreNetworkWithDataSaver()
+      if (cloudRepository.hasPendingCloudSyncWork()) {
+        _uiState.update { state ->
+          state.copy(
+            cloudSync = state.cloudSync.copy(
+              isSyncBusy = false,
+              hasPendingOfflineChanges = true
+            )
+          )
+        }
+      }
+      return
+    }
+
+    val now = System.currentTimeMillis()
+    if (!forceRemoteCheck && (now - lastRemoteOverwriteCheckMillis) < 3_000L) {
+      if (cloudRepository.hasPendingCloudSyncWork()) {
+        flushPendingCloudUploadIfReady()
+      }
+      return
+    }
+    lastRemoteOverwriteCheckMillis = now
+
+    activeCloudJob = CloudSyncCoordinator.backgroundScope.launch {
+      CloudSyncCoordinator.syncMutex.withLock {
+        val activeUser = GoogleAuthManager.getCurrentUser() ?: return@withLock
+        if (_uiState.value.cloudSync.conflictData != null) return@withLock
+        if (com.example.util.DataSaverManager.isBlockedByDataSaver(app) ||
+          !com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)
+        ) {
+          cloudRepository.syncFirestoreNetworkWithDataSaver()
+          return@withLock
+        }
+        cloudRepository.syncFirestoreNetworkWithDataSaver()
+
+        if (cloudRepository.hasPendingCloudRestore()) {
+          when (val restoreResult = cloudRepository.fetchCloudBackup(activeUser.uid)) {
+            is CloudFetchResult.Found -> {
+              applyCloudSnapshotAndRefresh(restoreResult.snapshot)
+              CloudSyncCompletionWorker.cancel(app)
+              return@withLock
+            }
+            is CloudFetchResult.NotFound -> {
+              cloudRepository.clearPendingCloudRestore()
+            }
+            is CloudFetchResult.Error -> {
+              return@withLock
+            }
+          }
+        }
+
+        when (val fetchResult = cloudRepository.fetchCloudBackup(activeUser.uid)) {
+          is CloudFetchResult.Found -> {
+            val snapshot = fetchResult.snapshot
+            if (cloudRepository.shouldReplaceLocalWithRemoteOverwrite(snapshot)) {
+              cloudRepository.clearPendingCloudUpload()
+              applyCloudSnapshotAndRefresh(snapshot)
+              CloudSyncCompletionWorker.cancel(app)
+              _uiState.update { state ->
+                state.copy(
+                  testMessage = AppLanguageHelper.getString("cloud_restored_msg", state.appLanguage)
+                )
+              }
+              return@withLock
+            } else if (!cloudRepository.hasPendingCloudSyncWork() &&
+              snapshot.updatedAtMillis > _uiState.value.cloudSync.lastCloudSyncMillis
+            ) {
+              _uiState.update { state ->
+                state.copy(
+                  cloudSync = state.cloudSync.copy(
+                    lastCloudSyncMillis = snapshot.updatedAtMillis
+                  )
+                )
+              }
+            }
+          }
+          is CloudFetchResult.NotFound -> {
+            // Nothing in cloud yet; proceed to flush if pending edits exist
+          }
+          is CloudFetchResult.Error -> {
+            // Avoid overwriting cloud if fetch failed (e.g. transient offline/network blip)
+            return@withLock
+          }
+        }
+
+        flushPendingCloudUploadLocked()
+      }
+      if (!cloudRepository.hasPendingCloudSyncWork()) {
+        CloudSyncCompletionWorker.cancel(app)
+      }
+      CloudSyncCoordinator.putFirestoreToSleepIfBackgrounded(app)
+    }
+  }
+
+  fun flushPendingCloudUploadIfReady() {
+    val app = getApplication<Application>()
+    GoogleAuthManager.getCurrentUser() ?: return
+    if (!cloudRepository.hasPendingCloudUpload()) return
+    if (_uiState.value.cloudSync.conflictData != null) return
+    if (com.example.util.DataSaverManager.isBlockedByDataSaver(app) ||
+      !com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)
+    ) {
+      cloudRepository.syncFirestoreNetworkWithDataSaver()
+      _uiState.update { state ->
+        state.copy(
+          cloudSync = state.cloudSync.copy(
+            isSyncBusy = false,
+            hasPendingOfflineChanges = true
+          )
+        )
+      }
+      return
+    }
+
+    activeCloudJob = CloudSyncCoordinator.backgroundScope.launch {
+      CloudSyncCoordinator.syncMutex.withLock {
+        flushPendingCloudUploadLocked()
+      }
+      if (!cloudRepository.hasPendingCloudSyncWork()) {
+        CloudSyncCompletionWorker.cancel(app)
+      }
+      CloudSyncCoordinator.putFirestoreToSleepIfBackgrounded(app)
+    }
+  }
+
+  private suspend fun flushPendingCloudUploadLocked() {
+    val app = getApplication<Application>()
+    while (cloudRepository.hasPendingCloudUpload() &&
+      _uiState.value.cloudSync.conflictData == null &&
+      !com.example.util.DataSaverManager.isBlockedByDataSaver(app) &&
+      com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)
+    ) {
+      val activeUser = GoogleAuthManager.getCurrentUser() ?: break
+      val versionBeforePush = localMutationVersion.get()
+      _uiState.update { state ->
+        state.copy(
+          cloudSync = state.cloudSync.copy(
+            isSyncBusy = true,
+            errorMessage = null
+          )
+        )
+      }
+      when (
+        val result = cloudRepository.pushLocalPreferences(
+          uid = activeUser.uid,
+          email = activeUser.email,
+          displayName = activeUser.displayName,
+          bumpOverwriteEpoch = cloudRepository.getPendingUploadBumpOverwriteEpoch(),
+          minBaseEpoch = cloudRepository.getPendingUploadMinBaseEpoch()
+        )
+      ) {
+        is CloudPushResult.Success -> {
+          if (localMutationVersion.get() != versionBeforePush) {
+            cloudRepository.markLocalPreferenceModified(isSignedIn = true)
+          } else {
+            CloudSyncCompletionWorker.cancel(app)
+          }
+          val stillPending = cloudRepository.hasPendingCloudUpload()
+          _uiState.update { state ->
+            state.copy(
+              cloudSync = state.cloudSync.copy(
+                isSignedIn = true,
+                uid = activeUser.uid,
+                email = activeUser.email,
+                displayName = activeUser.displayName,
+                isSyncBusy = false,
+                hasPendingOfflineChanges = stillPending,
+                lastCloudSyncMillis = result.syncedAtMillis,
+                errorMessage = null
+              )
+            )
+          }
+        }
+        is CloudPushResult.Error -> {
+          _uiState.update { state ->
+            state.copy(
+              cloudSync = state.cloudSync.copy(
+                isSyncBusy = false,
+                hasPendingOfflineChanges = cloudRepository.hasPendingCloudUpload(),
+                errorMessage = result.message
+              )
+            )
+          }
+          break
+        }
+      }
+    }
+  }
+
+  fun cancelGoogleSignIn() {
+    signInJob?.cancel()
+    signInJob = null
+    _uiState.update { state ->
+      state.copy(
+        cloudSync = state.cloudSync.copy(
+          isAuthBusy = false,
+          authStageMessage = null
+        )
+      )
+    }
+  }
+
+  fun signInWithGoogle(activity: Activity, fromSetup: Boolean = false) {
+    val app = getApplication<Application>()
+    val lang = _uiState.value.appLanguage
+    if (com.example.util.DataSaverManager.isBlockedByDataSaver(app)) {
+      cloudRepository.syncFirestoreNetworkWithDataSaver()
+      _uiState.update { state ->
+        state.copy(
+          cloudSync = state.cloudSync.copy(
+            isAuthBusy = false,
+            authStageMessage = null,
+            errorMessage = AppLanguageHelper.getString("data_saver_cloud_sync_queued", lang)
+          )
+        )
+      }
+      return
+    }
+    if (!com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)) {
+      _uiState.update { state ->
+        state.copy(
+          cloudSync = state.cloudSync.copy(
+            isAuthBusy = false,
+            authStageMessage = null,
+            errorMessage = AppLanguageHelper.getString("cloud_requires_internet", lang)
+          )
+        )
+      }
+      return
+    }
+
+    if (signInJob?.isActive == true) {
+      return
+    }
+
+    signInJob = viewModelScope.launch {
+      _uiState.update { state ->
+        state.copy(
+          cloudSync = state.cloudSync.copy(
+            isAuthBusy = true,
+            authStageMessage = AppLanguageHelper.getString("auth_stage_google_sheet", state.appLanguage),
+            errorMessage = null
+          )
+        )
+      }
+
+      try {
+        val outcome = GoogleAuthManager.signInWithGoogle(
+          activity = activity,
+          onAccountPicked = { pickedName, pickedEmail ->
+            val label = pickedName?.takeIf { it.isNotBlank() } ?: pickedEmail?.takeIf { it.isNotBlank() }
+            val connectingText = if (label != null) {
+              "${AppLanguageHelper.getString("auth_stage_connecting", _uiState.value.appLanguage)} ($label)"
+            } else {
+              AppLanguageHelper.getString("auth_stage_connecting", _uiState.value.appLanguage)
+            }
+            _uiState.update { state ->
+              state.copy(
+                cloudSync = state.cloudSync.copy(
+                  authStageMessage = connectingText
+                )
+              )
+            }
+          }
+        )
+
+        when (outcome) {
+          is GoogleSignInOutcome.Cancelled -> {
+            _uiState.update { state ->
+              state.copy(
+                cloudSync = state.cloudSync.copy(
+                  isAuthBusy = false,
+                  authStageMessage = null
+                )
+              )
+            }
+          }
+          is GoogleSignInOutcome.Error -> {
+            _uiState.update { state ->
+              state.copy(
+                testMessage = outcome.message,
+                cloudSync = state.cloudSync.copy(
+                  isAuthBusy = false,
+                  authStageMessage = null,
+                  errorMessage = outcome.message
+                )
+              )
+            }
+          }
+          is GoogleSignInOutcome.Success -> {
+            val user = outcome.user
+            val signedInInSetup = fromSetup || _uiState.value.showFirstLaunchSetup
+            cloudRepository.clearPendingCloudUpload()
+            _uiState.update { state ->
+              state.copy(
+                cloudSync = state.cloudSync.copy(
+                  isSignedIn = true,
+                  uid = user.uid,
+                  email = user.email,
+                  displayName = user.displayName,
+                  isAuthBusy = false,
+                  authStageMessage = null,
+                  isSyncBusy = true,
+                  hasPendingOfflineChanges = false,
+                  errorMessage = null
+                )
+              )
+            }
+
+            // Complete the single sign-in cloud check/sync even if user closed the dialog or navigated
+            withContext(NonCancellable) {
+              when (val fetchResult = cloudRepository.fetchCloudBackup(user.uid)) {
+                is CloudFetchResult.Found -> {
+                  val snapshot = fetchResult.snapshot
+                  if (signedInInSetup) {
+                    // Signed in from setup screen: automatically download everything from cloud
+                    applyCloudSnapshotAndRefresh(snapshot)
+                    attachForegroundCloudListener(user.uid)
+                    _uiState.update { state ->
+                      state.copy(
+                        testMessage = AppLanguageHelper.getString("cloud_restored_msg", state.appLanguage)
+                      )
+                    }
+                  } else {
+                    // Signed in after setup: do not automatically download at first, ask whether to download or upload
+                    val localSummary = cloudRepository.buildCurrentLocalSummary()
+                    val cloudSummary = CloudSyncSchema.buildSummary(
+                      enabledPrayers = snapshot.enabledPrayers,
+                      enabledForbiddenTimes = snapshot.enabledForbiddenTimes,
+                      localTimings = snapshot.localTimings,
+                      localEnabled = snapshot.localEnabled,
+                      updatedAtMillis = snapshot.updatedAtMillis,
+                      tasbeeh = snapshot.tasbeeh,
+                      deviceName = snapshot.lastDeviceName
+                    )
+                    _uiState.update { state ->
+                      state.copy(
+                        testMessage = AppLanguageHelper.getString("cloud_signed_in_msg", state.appLanguage),
+                        cloudSync = state.cloudSync.copy(
+                          isSyncBusy = false,
+                          hasPendingOfflineChanges = false,
+                          conflictData = CloudSyncConflictData(
+                            uid = user.uid,
+                            email = user.email ?: "",
+                            displayName = user.displayName ?: "",
+                            localSummary = localSummary,
+                            cloudSummary = cloudSummary,
+                            cloudSnapshot = snapshot
+                          )
+                        )
+                      )
+                    }
+                  }
+                }
+                is CloudFetchResult.NotFound -> {
+                  // No cloud backup exists yet: do nothing on initial sign-in.
+                  // When the user changes any toggle or timing afterward, it will immediately upload.
+                  _uiState.update { state ->
+                    state.copy(
+                      testMessage = AppLanguageHelper.getString("cloud_signed_in_msg", state.appLanguage),
+                      cloudSync = state.cloudSync.copy(
+                        isSyncBusy = false,
+                        hasPendingOfflineChanges = false,
+                        errorMessage = null
+                      )
+                    )
+                  }
+                }
+                is CloudFetchResult.Error -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      testMessage = fetchResult.message,
+                      cloudSync = state.cloudSync.copy(
+                        isSyncBusy = false,
+                        errorMessage = fetchResult.message
+                      )
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      } finally {
+        signInJob = null
+        _uiState.update { state ->
+          if (state.cloudSync.isAuthBusy || state.cloudSync.authStageMessage != null) {
+            state.copy(
+              cloudSync = state.cloudSync.copy(
+                isAuthBusy = false,
+                authStageMessage = null
+              )
+            )
+          } else {
+            state
+          }
+        }
+      }
+    }
+  }
+
+  fun resolveCloudConflictUseCloud() {
+    val conflict = _uiState.value.cloudSync.conflictData ?: return
+    applyCloudSnapshotAndRefresh(conflict.cloudSnapshot)
+    _uiState.update { state ->
+      state.copy(
+        testMessage = AppLanguageHelper.getString("cloud_restored_msg", state.appLanguage),
+        cloudSync = state.cloudSync.copy(conflictData = null, errorMessage = null)
+      )
+    }
+  }
+
+  fun resolveCloudConflictUseLocal() {
+    val app = getApplication<Application>()
+    val user = GoogleAuthManager.getCurrentUser()
+    val conflict = _uiState.value.cloudSync.conflictData ?: return
+    if (com.example.util.DataSaverManager.isBlockedByDataSaver(app)) {
+      cloudRepository.syncFirestoreNetworkWithDataSaver()
+      cloudRepository.markLocalPreferenceModified(isSignedIn = true)
+      val msg = AppLanguageHelper.getString("data_saver_cloud_sync_queued", _uiState.value.appLanguage)
+      _uiState.update { state ->
+        state.copy(
+          testMessage = msg,
+          cloudSync = state.cloudSync.copy(
+            isSyncBusy = false,
+            hasPendingOfflineChanges = true,
+            errorMessage = msg
+          )
+        )
+      }
+      return
+    }
+    if (!com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)) {
+      cloudRepository.markLocalPreferenceModified(isSignedIn = true)
+      val msg = AppLanguageHelper.getString("cloud_requires_internet", _uiState.value.appLanguage)
+      _uiState.update { state ->
+        state.copy(
+          testMessage = msg,
+          cloudSync = state.cloudSync.copy(
+            isSyncBusy = false,
+            hasPendingOfflineChanges = true,
+            errorMessage = msg
+          )
+        )
+      }
+      return
+    }
+
+    val uid = user?.uid ?: conflict.uid
+    val email = user?.email ?: conflict.email
+    val displayName = user?.displayName ?: conflict.displayName
+
+    _uiState.update { state ->
+      state.copy(
+        cloudSync = state.cloudSync.copy(
+          conflictData = null,
+          isSyncBusy = true,
+          errorMessage = null
+        )
+      )
+    }
+
+    cloudRepository.markPendingCloudUpload(
+      bumpOverwriteEpoch = true,
+      minBaseEpoch = conflict.cloudSnapshot.overwriteEpoch,
+      uid = uid
+    )
+    attachForegroundCloudListener(uid)
+    activeCloudJob = CloudSyncCoordinator.backgroundScope.launch {
+      val result = CloudSyncCoordinator.syncMutex.withLock {
+        cloudRepository.pushLocalPreferences(
+          uid = uid,
+          email = email,
+          displayName = displayName,
+          bumpOverwriteEpoch = true,
+          minBaseEpoch = conflict.cloudSnapshot.overwriteEpoch
+        )
+      }
+      when (result) {
+        is CloudPushResult.Success -> {
+          if (!cloudRepository.hasPendingCloudSyncWork()) {
+            CloudSyncCompletionWorker.cancel(app)
+          }
+          _uiState.update { state ->
+            state.copy(
+              testMessage = AppLanguageHelper.getString("cloud_uploaded_msg", state.appLanguage),
+              cloudSync = state.cloudSync.copy(
+                isSyncBusy = false,
+                hasPendingOfflineChanges = false,
+                lastCloudSyncMillis = result.syncedAtMillis,
+                errorMessage = null
+              )
+            )
+          }
+        }
+        is CloudPushResult.Error -> {
+          _uiState.update { state ->
+            state.copy(
+              cloudSync = state.cloudSync.copy(
+                isSyncBusy = false,
+                hasPendingOfflineChanges = cloudRepository.hasPendingCloudUpload(),
+                errorMessage = result.message
+              )
+            )
+          }
+        }
+      }
+      CloudSyncCoordinator.putFirestoreToSleepIfBackgrounded(app)
+    }
+  }
+
+  fun dismissCloudConflict() {
+    _uiState.update { state ->
+      state.copy(cloudSync = state.cloudSync.copy(conflictData = null))
+    }
+  }
+
+  fun uploadCloudBackupNow() {
+    val app = getApplication<Application>()
+    val user = GoogleAuthManager.getCurrentUser() ?: return
+    if (com.example.util.DataSaverManager.isBlockedByDataSaver(app)) {
+      cloudRepository.syncFirestoreNetworkWithDataSaver()
+      cloudRepository.markPendingCloudUpload(uid = user.uid)
+      val msg = AppLanguageHelper.getString("data_saver_cloud_sync_queued", _uiState.value.appLanguage)
+      _uiState.update { state ->
+        state.copy(
+          testMessage = msg,
+          cloudSync = state.cloudSync.copy(
+            isSyncBusy = false,
+            hasPendingOfflineChanges = true,
+            errorMessage = msg
+          )
+        )
+      }
+      return
+    }
+    if (!com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)) {
+      cloudRepository.markPendingCloudUpload(uid = user.uid)
+      _uiState.update { state ->
+        state.copy(
+          cloudSync = state.cloudSync.copy(
+            hasPendingOfflineChanges = true,
+            errorMessage = AppLanguageHelper.getString("cloud_requires_internet", state.appLanguage)
+          )
+        )
+      }
+      return
+    }
+    cloudRepository.markPendingCloudUpload(uid = user.uid)
+    activeCloudJob = CloudSyncCoordinator.backgroundScope.launch {
+      _uiState.update { state ->
+        state.copy(cloudSync = state.cloudSync.copy(isSyncBusy = true, errorMessage = null))
+      }
+      val result = CloudSyncCoordinator.syncMutex.withLock {
+        cloudRepository.pushLocalPreferences(
+          uid = user.uid,
+          email = user.email,
+          displayName = user.displayName,
+          bumpOverwriteEpoch = cloudRepository.getPendingUploadBumpOverwriteEpoch(),
+          minBaseEpoch = cloudRepository.getPendingUploadMinBaseEpoch()
+        )
+      }
+      when (result) {
+        is CloudPushResult.Success -> {
+          if (!cloudRepository.hasPendingCloudSyncWork()) {
+            CloudSyncCompletionWorker.cancel(app)
+          }
+          _uiState.update { state ->
+            state.copy(
+              testMessage = AppLanguageHelper.getString("cloud_uploaded_msg", state.appLanguage),
+              cloudSync = state.cloudSync.copy(
+                isSyncBusy = false,
+                hasPendingOfflineChanges = false,
+                lastCloudSyncMillis = result.syncedAtMillis,
+                errorMessage = null
+              )
+            )
+          }
+        }
+        is CloudPushResult.Error -> {
+          _uiState.update { state ->
+            state.copy(
+              cloudSync = state.cloudSync.copy(
+                isSyncBusy = false,
+                hasPendingOfflineChanges = cloudRepository.hasPendingCloudUpload(),
+                errorMessage = result.message
+              )
+            )
+          }
+        }
+      }
+      CloudSyncCoordinator.putFirestoreToSleepIfBackgrounded(app)
+    }
+  }
+
+  fun restoreCloudBackupNow() {
+    val app = getApplication<Application>()
+    val user = GoogleAuthManager.getCurrentUser() ?: return
+    if (com.example.util.DataSaverManager.isBlockedByDataSaver(app)) {
+      cloudRepository.syncFirestoreNetworkWithDataSaver()
+      val msg = AppLanguageHelper.getString("data_saver_cloud_restore_blocked", _uiState.value.appLanguage)
+      _uiState.update { state ->
+        state.copy(
+          testMessage = msg,
+          cloudSync = state.cloudSync.copy(
+            isSyncBusy = false,
+            errorMessage = msg
+          )
+        )
+      }
+      return
+    }
+    if (!com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)) {
+      _uiState.update { state ->
+        state.copy(
+          cloudSync = state.cloudSync.copy(
+            errorMessage = AppLanguageHelper.getString("cloud_requires_internet", state.appLanguage)
+          )
+        )
+      }
+      return
+    }
+    cloudRepository.markPendingCloudRestore(uid = user.uid)
+    activeCloudJob = CloudSyncCoordinator.backgroundScope.launch {
+      _uiState.update { state ->
+        state.copy(cloudSync = state.cloudSync.copy(isSyncBusy = true, errorMessage = null))
+      }
+      val fetchResult = CloudSyncCoordinator.syncMutex.withLock {
+        cloudRepository.fetchCloudBackup(user.uid).also { res ->
+          if (res is CloudFetchResult.Found) {
+            applyCloudSnapshotAndRefresh(res.snapshot)
+            CloudSyncCompletionWorker.cancel(app)
+          } else if (res is CloudFetchResult.NotFound) {
+            cloudRepository.clearPendingCloudRestore()
+            CloudSyncCompletionWorker.cancel(app)
+          }
+        }
+      }
+      when (fetchResult) {
+        is CloudFetchResult.Found -> {
+          _uiState.update { state ->
+            state.copy(
+              testMessage = AppLanguageHelper.getString("cloud_restored_msg", state.appLanguage)
+            )
+          }
+        }
+        is CloudFetchResult.NotFound -> {
+          _uiState.update { state ->
+            state.copy(
+              cloudSync = state.cloudSync.copy(
+                isSyncBusy = false,
+                errorMessage = "No backup found in the cloud for this account yet."
+              )
+            )
+          }
+        }
+        is CloudFetchResult.Error -> {
+          _uiState.update { state ->
+            state.copy(
+              cloudSync = state.cloudSync.copy(
+                isSyncBusy = false,
+                errorMessage = fetchResult.message
+              )
+            )
+          }
+        }
+      }
+      CloudSyncCoordinator.putFirestoreToSleepIfBackgrounded(app)
+    }
+  }
+
+  fun signOutCloud() {
+    viewModelScope.launch {
+      detachForegroundCloudListener()
+      CloudSyncCompletionWorker.cancel(getApplication())
+      _uiState.update { state ->
+        state.copy(cloudSync = state.cloudSync.copy(isAuthBusy = true, errorMessage = null))
+      }
+      GoogleAuthManager.signOut(getApplication())
+      cloudRepository.clearSessionSyncTracking()
+      CloudSyncCoordinator.putFirestoreToSleepIfBackgrounded(getApplication())
+      _uiState.update { state ->
+        state.copy(cloudSync = CloudSyncUiState())
+      }
+    }
+  }
+
+  fun clearCloudSyncError() {
+    _uiState.update { state ->
+      state.copy(cloudSync = state.cloudSync.copy(errorMessage = null))
+    }
+  }
+
+  private fun applyCloudSnapshotAndRefresh(snapshot: com.example.cloud.CloudBackupSnapshot) {
+    val syncedAt = cloudRepository.applyCloudBackupLocally(snapshot)
+    cachedEnabledPrayers = null
+    cachedEnabledForbidden = null
+    localCacheDirty = true
+    currentEntity?.let { entity ->
+      PrayerAlarmScheduler.scheduleAlarmsForToday(
+        context = getApplication(),
+        prayerEntity = entity,
+        enabledPrayers = getEnabledPrayersCached(),
+        enabledForbidden = getEnabledForbiddenCached()
+      )
+      updatePrayerList(entity)
+    }
+    viewModelScope.launch {
+      PrayerAlarmScheduler.scheduleLocalPrayerAlarms(getApplication())
+      PrayerAlarmScheduler.scheduleUpcomingAlarms(getApplication(), explicitEntity = currentEntity)
+    }
+    _uiState.update { state ->
+      state.copy(
+        cloudSync = state.cloudSync.copy(
+          isSignedIn = true,
+          uid = snapshot.uid,
+          email = snapshot.email.ifBlank { state.cloudSync.email },
+          displayName = snapshot.displayName.ifBlank { state.cloudSync.displayName },
+          isSyncBusy = false,
+          hasPendingOfflineChanges = false,
+          lastCloudSyncMillis = syncedAt,
+          conflictData = null,
+          errorMessage = null
+        )
+      )
+    }
   }
 
   fun checkForAppUpdates(silent: Boolean = false) {
+    val app = getApplication<Application>()
+    if (com.example.util.DataSaverManager.isBlockedByDataSaver(app)) {
+      _uiState.update { state ->
+        state.copy(
+          isCheckingUpdate = false,
+          testMessage = if (!silent) {
+            AppLanguageHelper.getString("data_saver_update_blocked", state.appLanguage)
+          } else {
+            state.testMessage
+          }
+        )
+      }
+      return
+    }
     viewModelScope.launch {
       _uiState.update { it.copy(isCheckingUpdate = true) }
       try {
@@ -348,7 +1418,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           )
         }
         if (updateInfo.hasUpdate) {
-          AppUpdateManager.showUpdateNotification(getApplication(), updateInfo)
+          AppUpdateManager.cacheUpdateInfo(getApplication(), updateInfo)
+          AppUpdateManager.clearPendingUpdateNotification(getApplication())
         } else if (!silent) {
           val feedbackText = if (updateInfo.errorMessage != null) {
             updateInfo.errorMessage
@@ -368,6 +1439,22 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       } finally {
         _uiState.update { it.copy(isCheckingUpdate = false) }
       }
+    }
+  }
+
+  fun openUpdateDialogFromNotification() {
+    val cached = AppUpdateManager.getCachedOrPendingUpdateInfo(getApplication())
+    if (cached != null && cached.hasUpdate) {
+      _uiState.update {
+        it.copy(
+          appUpdateInfo = cached,
+          showUpdateDialog = true
+        )
+      }
+    } else if (_uiState.value.appUpdateInfo?.hasUpdate == true) {
+      _uiState.update { it.copy(showUpdateDialog = true) }
+    } else {
+      checkForAppUpdates(silent = false)
     }
   }
 
@@ -397,16 +1484,33 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   fun setTheme(theme: String) {
     repository.setAppTheme(theme)
     _uiState.update { it.copy(appTheme = theme) }
+    com.example.util.WidgetThemeHelper.updateAllAppWidgets(getApplication())
   }
 
   fun setDataSaverEnabled(enabled: Boolean) {
+    val app = getApplication<Application>()
     repository.setDataSaverEnabled(enabled)
-    com.example.util.NetworkConnectivityMonitor.checkConnectivityNow(getApplication())
-    _uiState.update {
-      it.copy(
+    cloudRepository.syncFirestoreNetworkWithDataSaver()
+    com.example.util.NetworkConnectivityMonitor.checkConnectivityNow(app)
+    val onlineNow = com.example.util.NetworkConnectivityMonitor.isOnlineNow(app)
+    val blockedNow = com.example.util.DataSaverManager.isBlockedByDataSaver(app)
+    _uiState.update { state ->
+      state.copy(
         isDataSaverEnabled = enabled,
-        isOnline = com.example.util.NetworkConnectivityMonitor.isOnlineNow(getApplication())
+        isDataSaverBlocked = blockedNow,
+        isOnline = onlineNow,
+        cloudSync = if (blockedNow) {
+          state.cloudSync.copy(
+            isSyncBusy = false,
+            hasPendingOfflineChanges = cloudRepository.hasPendingCloudUpload()
+          )
+        } else {
+          state.cloudSync.copy(errorMessage = null)
+        }
       )
+    }
+    if (onlineNow && !blockedNow) {
+      checkRemoteOverwriteAndSync(forceRemoteCheck = true)
     }
   }
 
@@ -432,17 +1536,19 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     city: CityLocation = _uiState.value.currentCity,
     fromInternetRestored: Boolean = false
   ) {
-    if (syncJob?.isActive == true && !fromInternetRestored && city == _uiState.value.currentCity) {
+    val canonicalCity = com.example.data.model.PresetCities.canonicalize(city)
+    if (syncJob?.isActive == true && !fromInternetRestored && canonicalCity == _uiState.value.currentCity) {
       return
     }
     syncJob = viewModelScope.launch {
-      _uiState.update { it.copy(isSyncing = true, currentCity = city) }
+      _uiState.update { it.copy(isSyncing = true, currentCity = canonicalCity) }
       try {
         val isOnlineNow = com.example.util.NetworkConnectivityMonitor.isOnlineNow(getApplication())
         _uiState.update { it.copy(isOnline = isOnlineNow) }
-        val result = repository.syncPrayerTimes(city)
+        val result = repository.syncPrayerTimes(canonicalCity)
         currentEntity = result
         updatePrayerList(result)
+        refreshHijriAdjustment()
 
         // Only show "Internet connected / updated from cloud" banner if:
         // 1. Device is ACTUALLY online right now (verified via NetworkConnectivityMonitor with validated capability)
@@ -484,7 +1590,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       _uiState.update { it.copy(isDetectingLocation = true) }
       try {
-        val detected = LocationHelper.getCurrentCityLocation(getApplication())
+        val rawDetected = LocationHelper.getCurrentCityLocation(getApplication())
+        val detected = rawDetected?.let { com.example.data.model.PresetCities.canonicalize(it) }
         if (detected != null) {
           _uiState.update {
             it.copy(
@@ -508,25 +1615,50 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun selectCity(city: CityLocation) {
-    syncToday(city)
+    val canonicalCity = com.example.data.model.PresetCities.canonicalize(city)
+    syncToday(canonicalCity)
     viewModelScope.launch {
-      val syncedAdj = com.example.util.HijriDateHelper.syncAutoAdjustment(getApplication(), city.name, city.country, force = true)
+      val prevAdj = _uiState.value.hijriAdjustmentDays
+      val syncedAdj = com.example.util.HijriDateHelper.syncAutoAdjustment(
+        context = getApplication(),
+        city = canonicalCity.name,
+        country = canonicalCity.country,
+        force = true,
+        latitude = canonicalCity.latitude,
+        longitude = canonicalCity.longitude,
+        timeZoneId = canonicalCity.timeZoneId
+      )
       _uiState.update {
         it.copy(
           hijriAdjustmentDays = syncedAdj,
           isHijriAutoAdjustment = com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(getApplication())
         )
       }
+      if (syncedAdj != prevAdj) {
+        currentEntity?.let { updatePrayerList(it) }
+        PrayerAlarmScheduler.scheduleUpcomingAlarms(getApplication())
+        com.example.widget.HijriDateWidgetProvider.updateAllWidgets(getApplication())
+      }
     }
   }
 
   fun refreshHijriAdjustment() {
     val context = getApplication<Application>()
+    val prevAdj = _uiState.value.hijriAdjustmentDays
+    val newAdj = com.example.util.HijriDateHelper.getAdjustment(context)
+    val newAuto = com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(context)
     _uiState.update {
       it.copy(
-        hijriAdjustmentDays = com.example.util.HijriDateHelper.getAdjustment(context),
-        isHijriAutoAdjustment = com.example.util.HijriDateHelper.isAutoAdjustmentEnabled(context)
+        hijriAdjustmentDays = newAdj,
+        isHijriAutoAdjustment = newAuto
       )
+    }
+    if (newAdj != prevAdj) {
+      currentEntity?.let { updatePrayerList(it) }
+      viewModelScope.launch {
+        PrayerAlarmScheduler.scheduleUpcomingAlarms(context)
+      }
+      com.example.widget.HijriDateWidgetProvider.updateAllWidgets(context)
     }
   }
 
@@ -559,6 +1691,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       )
       updatePrayerList(entity)
     }
+    markLocalPrefsModifiedAndSync()
   }
 
   fun toggleForbiddenNotification(forbiddenName: String, enabled: Boolean) {
@@ -573,6 +1706,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       )
       updatePrayerList(entity)
     }
+    markLocalPrefsModifiedAndSync()
   }
 
   private fun getEnabledPrayersCached(): Set<String> {
@@ -660,6 +1794,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val ishaFormatted12h: String,
     val fajrFormatted12h: String,
     val midnightTonightFormatted: String,
+    val sunsetTransitionFormatted: String,
     val tahajjudEarlyFormatted: String
   )
 
@@ -705,14 +1840,14 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
     val fajrFormatted12h = format12h(entity.fajr)
     val ishaFormatted12h = format12h(entity.isha)
-    val midnightTonightFormatted = formatMillis12h(midnightTonightMillis)
-    val tahajjudEarlyFormatted = formatMillis12h(tahajjudEarlyMorningMillis)
+    val midnightTonightFormatted = formatMillis12h(midnightTonightMillis, cityTz)
+    val tahajjudEarlyFormatted = formatMillis12h(tahajjudEarlyMorningMillis, cityTz)
     val sunriseFormatted12h = format12h(entity.sunrise)
     val dhuhrFormatted12h = format12h(entity.dhuhr)
     val asrFormatted12h = format12h(entity.asr)
     val maghribFormatted12h = format12h(entity.maghrib)
-    val sunsetTransitionFormatted = formatMillis12h(sunsetTransitionMillis)
-    val middayZenithFormatted = formatMillis12h(middayZenithMillis)
+    val sunsetTransitionFormatted = formatMillis12h(sunsetTransitionMillis, cityTz)
+    val middayZenithFormatted = formatMillis12h(middayZenithMillis, cityTz)
     val duhaFormatted = format12h(voluntaryTimes.duha)
     val ishraqFormatted = format12h(voluntaryTimes.ishraq)
     val tahajjudTonightFormatted = format12h(voluntaryTimes.tahajjud)
@@ -720,7 +1855,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val rawObligatory = listOf(
       RawPrayerInfo(PrayerType.FAJR, fajrMillis, sunriseMillis, fajrFormatted12h, sunriseFormatted12h),
       RawPrayerInfo(PrayerType.DHUHR, dhuhrMillis, asrMillis, dhuhrFormatted12h, asrFormatted12h),
-      RawPrayerInfo(PrayerType.ASR, asrMillis, sunsetTransitionMillis, asrFormatted12h, sunsetTransitionFormatted),
+      RawPrayerInfo(PrayerType.ASR, asrMillis, maghribMillis, asrFormatted12h, maghribFormatted12h),
       RawPrayerInfo(PrayerType.MAGHRIB, maghribMillis, ishaMillis, maghribFormatted12h, ishaFormatted12h),
       RawPrayerInfo(PrayerType.ISHA, ishaMillis, tomorrowFajrMillis, ishaFormatted12h, fajrFormatted12h)
     )
@@ -737,7 +1872,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       RawPrayerInfo(PrayerType.ISHRAQ, ishraqMillis, duhaMillis, ishraqFormatted, duhaFormatted),
       RawPrayerInfo(PrayerType.DUHA, duhaMillis, middayZenithMillis, duhaFormatted, middayZenithFormatted),
       RawPrayerInfo(PrayerType.DHUHR, dhuhrMillis, asrMillis, dhuhrFormatted12h, asrFormatted12h),
-      RawPrayerInfo(PrayerType.ASR, asrMillis, sunsetTransitionMillis, asrFormatted12h, sunsetTransitionFormatted),
+      RawPrayerInfo(PrayerType.ASR, asrMillis, maghribMillis, asrFormatted12h, maghribFormatted12h),
       RawPrayerInfo(PrayerType.MAGHRIB, maghribMillis, ishaMillis, maghribFormatted12h, ishaFormatted12h),
       RawPrayerInfo(PrayerType.ISHA, ishaMillis, tomorrowFajrMillis, ishaFormatted12h, fajrFormatted12h),
       RawPrayerInfo(PrayerType.TAHAJJUD, tahajjudTonightMillis, tomorrowFajrMillis, tahajjudTonightFormatted, fajrFormatted12h),
@@ -817,6 +1952,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       ishaFormatted12h = ishaFormatted12h,
       fajrFormatted12h = fajrFormatted12h,
       midnightTonightFormatted = midnightTonightFormatted,
+      sunsetTransitionFormatted = sunsetTransitionFormatted,
       tahajjudEarlyFormatted = tahajjudEarlyFormatted
     )
     cachedDaySchedule = built
@@ -865,10 +2001,20 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       _uiState.value.isPreviewCloseMode
     )
 
+    // Asr is Makruh during Sunset Transition (~15 minutes before Maghrib until Maghrib)
+    val isAsrMakruhNow = now in cached.sunsetTransitionMillis until cached.maghribMillis
+
+    // Makruh soon for Asr: when inside Asr window and within 30 minutes before Sunset Transition, or in test preview mode
+    val isAsrMakruhSoon = !isAsrMakruhNow && (
+      (now in cached.asrMillis until cached.sunsetTransitionMillis && (cached.sunsetTransitionMillis - now) <= 30 * 60 * 1000L) ||
+      _uiState.value.isPreviewCloseMode
+    )
+
     val currentItem: PrayerItem? = currentRaw?.let { raw ->
       val isIsha = raw.type == PrayerType.ISHA
-      val isMakruh = isIsha && isIshaMakruhNow
-      val isMakruhSoon = isIsha && isIshaMakruhSoon
+      val isAsr = raw.type == PrayerType.ASR
+      val isMakruh = (isIsha && isIshaMakruhNow) || (isAsr && isAsrMakruhNow)
+      val isMakruhSoon = (isIsha && isIshaMakruhSoon) || (isAsr && isAsrMakruhSoon)
       PrayerItem(
         type = raw.type,
         timeFormatted = raw.formatted12h,
@@ -880,8 +2026,16 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         isNext = false,
         isMakruh = isMakruh,
         isMakruhSoon = isMakruhSoon,
-        makruhTimeFormatted = if (isIsha) cached.midnightTonightFormatted else null,
-        makruhTimeMillis = if (isIsha) cached.midnightTonightMillis else null,
+        makruhTimeFormatted = when {
+          isIsha -> cached.midnightTonightFormatted
+          isAsr -> cached.sunsetTransitionFormatted
+          else -> null
+        },
+        makruhTimeMillis = when {
+          isIsha -> cached.midnightTonightMillis
+          isAsr -> cached.sunsetTransitionMillis
+          else -> null
+        },
         notificationEnabled = enabledSet.contains(raw.type.displayName)
       )
     }
@@ -890,8 +2044,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val nextRaw: RawPrayerInfo? = cached.fullTimeline.firstOrNull { it.timeMillis > now }
     val nextItem: PrayerItem? = nextRaw?.let { raw ->
       val isIsha = raw.type == PrayerType.ISHA
-      val isMakruh = isIsha && isIshaMakruhNow
-      val isMakruhSoon = isIsha && isIshaMakruhSoon
+      val isAsr = raw.type == PrayerType.ASR
+      val isMakruh = (isIsha && isIshaMakruhNow) || (isAsr && isAsrMakruhNow)
+      val isMakruhSoon = (isIsha && isIshaMakruhSoon) || (isAsr && isAsrMakruhSoon)
       PrayerItem(
         type = raw.type,
         timeFormatted = raw.formatted12h,
@@ -903,8 +2058,16 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         isNext = true,
         isMakruh = isMakruh,
         isMakruhSoon = isMakruhSoon,
-        makruhTimeFormatted = if (isIsha) cached.midnightTonightFormatted else null,
-        makruhTimeMillis = if (isIsha) cached.midnightTonightMillis else null,
+        makruhTimeFormatted = when {
+          isIsha -> cached.midnightTonightFormatted
+          isAsr -> cached.sunsetTransitionFormatted
+          else -> null
+        },
+        makruhTimeMillis = when {
+          isIsha -> cached.midnightTonightMillis
+          isAsr -> cached.sunsetTransitionMillis
+          else -> null
+        },
         notificationEnabled = enabledSet.contains(raw.type.displayName)
       )
     }
@@ -940,12 +2103,14 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         // Tonight's Isha NEVER passes until tomorrow's Fajr starts!
         raw.type == PrayerType.ISHA -> now >= cached.tomorrowFajrMillis
         raw.type == PrayerType.FAJR -> now >= cached.sunriseMillis // Fajr ends strictly at sunrise!
-        raw.type == PrayerType.ASR -> now >= cached.sunsetTransitionMillis // Asr ends at sunset transition!
+        // Asr remains valid (in Makruh time during Sunset Transition) until Maghrib starts!
+        raw.type == PrayerType.ASR -> now >= cached.maghribMillis
         else -> now >= raw.endMillis
       }
       val isIsha = raw.type == PrayerType.ISHA
-      val isMakruh = isIsha && isIshaMakruhNow
-      val isMakruhSoon = isIsha && isIshaMakruhSoon
+      val isAsr = raw.type == PrayerType.ASR
+      val isMakruh = (isIsha && isIshaMakruhNow) || (isAsr && isAsrMakruhNow)
+      val isMakruhSoon = (isIsha && isIshaMakruhSoon) || (isAsr && isAsrMakruhSoon)
       val localTime = cachedLocalTimes[raw.type.displayName]
       val localEnabled = cachedLocalEnabled[raw.type.displayName] ?: false
 
@@ -960,8 +2125,16 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         isNext = isNext,
         isMakruh = isMakruh,
         isMakruhSoon = isMakruhSoon,
-        makruhTimeFormatted = if (isIsha) cached.midnightTonightFormatted else null,
-        makruhTimeMillis = if (isIsha) cached.midnightTonightMillis else null,
+        makruhTimeFormatted = when {
+          isIsha -> cached.midnightTonightFormatted
+          isAsr -> cached.sunsetTransitionFormatted
+          else -> null
+        },
+        makruhTimeMillis = when {
+          isIsha -> cached.midnightTonightMillis
+          isAsr -> cached.sunsetTransitionMillis
+          else -> null
+        },
         notificationEnabled = enabledSet.contains(raw.type.displayName),
         localMosqueTimeFormatted = localTime,
         localMosqueEnabled = localEnabled
@@ -1228,8 +2401,10 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
-  private fun formatMillis12h(millis: Long): String {
-    val sdf = SimpleDateFormat("hh:mm\u00A0a", Locale.US)
+  private fun formatMillis12h(millis: Long, timeZone: java.util.TimeZone): String {
+    val sdf = SimpleDateFormat("hh:mm\u00A0a", Locale.US).apply {
+      this.timeZone = timeZone
+    }
     return sdf.format(Date(millis))
   }
 
@@ -1268,12 +2443,21 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
     val isLastDay = com.example.util.HijriDateHelper.isLastDayOfRamadan(todayDate, adjustment)
     val isFirstShawwal = todayHijri.month == 10 && todayHijri.day == 1
+    val cityTz = java.util.TimeZone.getTimeZone(_uiState.value.currentCity.timeZoneId)
 
-    if ((isLastDay || isFirstShawwal) && lastNotifiedYear != todayHijri.year) {
-      val iftarMillis = com.example.util.RamadanHelper.parsePrayerTimeToMillis(entity.date, entity.maghrib)
-      if (now >= iftarMillis) {
-        com.example.alarm.PrayerNotificationHelper.showEidMubarakNotification(context)
-        prefs.edit().putInt("key_eid_mubarak_notified_year", todayHijri.year).apply()
+    if (lastNotifiedYear != todayHijri.year) {
+      if (isFirstShawwal) {
+        val morningMillis = PrayerAlarmScheduler.computeEidAlAdhaMorningMillis(entity.date, entity.sunrise, cityTz)
+        if (now >= morningMillis) {
+          com.example.alarm.PrayerNotificationHelper.showEidMubarakNotification(context)
+          prefs.edit().putInt("key_eid_mubarak_notified_year", todayHijri.year).apply()
+        }
+      } else if (isLastDay) {
+        val iftarMillis = PrayerAlarmScheduler.parsePrayerTimeToMillis(entity.date, entity.maghrib, cityTz)
+        if (now >= iftarMillis) {
+          com.example.alarm.PrayerNotificationHelper.showEidMubarakNotification(context)
+          prefs.edit().putInt("key_eid_mubarak_notified_year", todayHijri.year).apply()
+        }
       }
     }
   }

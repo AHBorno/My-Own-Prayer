@@ -152,11 +152,13 @@ fun FeatureTipsDialog(
                   fontWeight = FontWeight.Bold,
                   color = Color.White
                 )
+                val totalFeatures = FeatureNotificationHelper.FEATURES.size
+                val localizedCount = AppLanguageHelper.localizeNumbers(totalFeatures.toString(), currentLanguage)
                 Text(
                   text = when (currentLanguage) {
-                    AppLanguageHelper.LANG_BN -> "প্রতিদিন ১টি ফিচার নোটিফিকেশন • মোট ৭টি ফিচার"
-                    AppLanguageHelper.LANG_AR -> "إشعار يومي بميزة من ميزات التطبيق (٧ ميزات)"
-                    else -> "1 notification per day • 7 unique features"
+                    AppLanguageHelper.LANG_BN -> "প্রতিদিন ১টি ফিচার নোটিফিকেশন • মোট ${localizedCount}টি ফিচার"
+                    AppLanguageHelper.LANG_AR -> "إشعار يومي بميزة من ميزات التطبيق ($localizedCount ميزة)"
+                    else -> "1 notification per day • $totalFeatures unique features"
                   },
                   style = MaterialTheme.typography.bodySmall,
                   color = Color(0xFFD1FAE5)

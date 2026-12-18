@@ -51,6 +51,9 @@ class PrayerRepository(private val context: Context) {
       return true
     }
 
+    // Explicitly persist false on first launch so changing language, theme, or permissions
+    // during setup and reopening the app before tapping "Get Started" never skips setup.
+    prefs.edit().putBoolean(KEY_HAS_COMPLETED_FIRST_LAUNCH_SETUP, false).apply()
     return false
   }
 
@@ -244,6 +247,24 @@ class PrayerRepository(private val context: Context) {
       current.remove(forbiddenName)
     }
     prefs.edit().putStringSet(KEY_ENABLED_FORBIDDEN_TIMES, current).apply()
+  }
+
+  fun hasExplicitPrayerNotificationPreference(): Boolean {
+    return prefs.contains(KEY_ENABLED_PRAYERS)
+  }
+
+  fun hasExplicitForbiddenNotificationPreference(): Boolean {
+    return prefs.contains(KEY_ENABLED_FORBIDDEN_TIMES)
+  }
+
+  fun applySyncedNotificationPreferences(
+    enabledPrayers: Set<String>,
+    enabledForbiddenTimes: Set<String>
+  ) {
+    prefs.edit()
+      .putStringSet(KEY_ENABLED_PRAYERS, enabledPrayers.toSet())
+      .putStringSet(KEY_ENABLED_FORBIDDEN_TIMES, enabledForbiddenTimes.toSet())
+      .apply()
   }
 
   fun triggerImmediateTestNotification(prayerName: String = "Maghrib") {

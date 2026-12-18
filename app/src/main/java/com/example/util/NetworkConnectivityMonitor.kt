@@ -27,6 +27,9 @@ object NetworkConnectivityMonitor {
   private val _isOnline = MutableStateFlow(true)
   val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
+  private val _networkStateVersion = MutableStateFlow(0L)
+  val networkStateVersion: StateFlow<Long> = _networkStateVersion.asStateFlow()
+
   // Emits an event whenever the device regains internet connection after being offline
   private val _internetRestoredEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
   val internetRestoredEvents: SharedFlow<Unit> = _internetRestoredEvents.asSharedFlow()
@@ -51,10 +54,12 @@ object NetworkConnectivityMonitor {
 
   fun notifyOffline() {
     _isOnline.value = false
+    _networkStateVersion.value = _networkStateVersion.value + 1L
   }
 
   fun checkConnectivityNow(context: Context) {
     _isOnline.value = isOnlineNow(context)
+    _networkStateVersion.value = _networkStateVersion.value + 1L
   }
 
   fun startMonitoring(
@@ -77,11 +82,13 @@ object NetworkConnectivityMonitor {
       override fun onAvailable(network: Network) {
         Log.d(TAG, "Network available: Checking if active connection has validated internet")
         handleNetworkAvailability(appContext, onInternetRestored)
+        _networkStateVersion.value = _networkStateVersion.value + 1L
       }
 
       override fun onLost(network: Network) {
         Log.d(TAG, "Network lost: Device disconnected from internet")
-        _isOnline.value = false
+        _isOnline.value = isOnlineNow(appContext)
+        _networkStateVersion.value = _networkStateVersion.value + 1L
       }
 
       override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -91,6 +98,7 @@ object NetworkConnectivityMonitor {
         } else {
           _isOnline.value = online
         }
+        _networkStateVersion.value = _networkStateVersion.value + 1L
       }
     }
 

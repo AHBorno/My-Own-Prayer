@@ -25,8 +25,9 @@ class PrayerApplication : Application() {
     PrayerNotificationHelper.createNotificationChannel(this)
     com.example.util.FeatureNotificationHelper.createNotificationChannel(this)
 
-    // Register WorkManager daily idle sync task
+    // Register WorkManager daily idle sync task and nightly update check
     PrayerSyncManager.scheduleIdleDailySync(this)
+    PrayerSyncManager.scheduleNightlyAppUpdateCheck(this)
 
     // Register WorkManager one-time trigger that executes immediately when internet connects
     PrayerSyncManager.scheduleInternetSyncWorker(this)
@@ -42,12 +43,30 @@ class PrayerApplication : Application() {
       }
     }
 
-    // Ensure today's alarms are scheduled
+    // Pre-warm Firestore disk cache immediately on process start (offline-safe, no background socket)
     CoroutineScope(Dispatchers.IO).launch {
+      try {
+        com.example.cloud.CloudPreferencesRepository(this@PrayerApplication)
+          .warmUp(connectNetwork = com.example.cloud.CloudSyncCoordinator.isAppInForeground)
+      } catch (e: Exception) {
+        Log.d(TAG, "Cloud cache warmup note: ${e.message}")
+      }
+    }
+
+    // Ensure today's alarms are scheduled immediately from local cache before APK cleanup or HTTP sync
+    CoroutineScope(Dispatchers.IO).launch {
+      try {
+        com.example.alarm.PrayerAlarmScheduler.scheduleUpcomingAlarms(
+          context = this@PrayerApplication,
+          allowRecentCatchUp = true
+        )
+      } catch (e: Exception) {
+        Log.e(TAG, "Immediate alarm scheduling failed", e)
+      }
       try {
         com.example.update.AppUpdateManager.cleanUpOldApkFiles(this@PrayerApplication)
         val city = PrayerSyncManager.getSelectedCity(this@PrayerApplication)
-        PrayerSyncManager.syncNow(this@PrayerApplication, city)
+        PrayerSyncManager.syncNow(this@PrayerApplication, city, allowRecentCatchUp = true)
       } catch (e: Exception) {
         Log.e(TAG, "Initial sync failed", e)
       }

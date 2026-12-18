@@ -18,6 +18,7 @@ import com.example.BuildConfig
 import com.example.MainActivity
 import com.example.R
 import com.example.util.AppLanguageHelper
+import com.example.util.DataSaverManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,6 +27,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 data class AppUpdateInfo(
@@ -53,6 +55,22 @@ object AppUpdateManager {
   private const val KEY_PENDING_DOWNLOAD_ID = "pending_update_download_id"
   private const val KEY_PENDING_APK_PATH = "pending_update_apk_path"
 
+  // Nightly auto-check & daytime notification queue keys
+  private const val KEY_LAST_AUTO_UPDATE_CHECK_MILLIS = "key_last_auto_update_check_millis"
+  private const val KEY_LAST_NOTIFIED_VERSION = "key_last_notified_version"
+  private const val KEY_PENDING_NOTIF_VERSION = "key_pending_notif_version"
+  private const val KEY_PENDING_NOTIF_NOTES = "key_pending_notif_notes"
+  private const val KEY_PENDING_NOTIF_APK_URL = "key_pending_notif_apk_url"
+  private const val KEY_PENDING_NOTIF_HTML_URL = "key_pending_notif_html_url"
+  private const val KEY_PENDING_NOTIF_APK_NAME = "key_pending_notif_apk_name"
+  private const val KEY_CACHED_VERSION = "key_cached_update_version"
+  private const val KEY_CACHED_NOTES = "key_cached_update_notes"
+  private const val KEY_CACHED_APK_URL = "key_cached_update_apk_url"
+  private const val KEY_CACHED_HTML_URL = "key_cached_update_html_url"
+  private const val KEY_CACHED_APK_NAME = "key_cached_update_apk_name"
+
+  const val AUTO_CHECK_COOLDOWN_MILLIS = 20L * 3600L * 1000L
+
   private val httpClient by lazy {
     com.example.data.remote.PrayerApiService.sharedOkHttpClient
   }
@@ -65,6 +83,212 @@ object AppUpdateManager {
   fun setStoredGitHubToken(context: Context, token: String) {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     prefs.edit().putString("key_github_token", token.trim()).apply()
+  }
+
+  /**
+   * Automatic GitHub APK update checks run strictly at night: 8:00 PM to 5:00 AM.
+   */
+  fun isNighttimeAutoCheckWindow(
+    hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+  ): Boolean {
+    return hourOfDay >= 20 || hourOfDay < 5
+  }
+
+  /**
+   * Update notifications are delivered only during waking hours: 8:00 AM to 9:00 PM
+   * (so 8:00 PM - 9:00 PM fires immediately; 9:00 PM - 5:00 AM is queued until 8:00 AM).
+   */
+  fun isDaytimeNotificationWindow(
+    hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+  ): Boolean {
+    return hourOfDay in 8..20
+  }
+
+  fun canRunAutoUpdateCheck(lastCheckMillis: Long, nowMillis: Long): Boolean {
+    if (lastCheckMillis <= 0L) return true
+    val elapsed = nowMillis - lastCheckMillis
+    return elapsed < 0L || elapsed >= AUTO_CHECK_COOLDOWN_MILLIS
+  }
+
+  fun canRunAutoUpdateCheckNow(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val lastCheck = prefs.getLong(KEY_LAST_AUTO_UPDATE_CHECK_MILLIS, 0L)
+    return canRunAutoUpdateCheck(lastCheck, nowMillis)
+  }
+
+  fun recordAutoUpdateCheckAttempt(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit().putLong(KEY_LAST_AUTO_UPDATE_CHECK_MILLIS, nowMillis).apply()
+  }
+
+  fun computeNextDaytimeNotificationMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+    val cal = Calendar.getInstance().apply {
+      timeInMillis = nowMillis
+      set(Calendar.HOUR_OF_DAY, 8)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+      if (timeInMillis <= nowMillis) {
+        add(Calendar.DAY_OF_YEAR, 1)
+      }
+    }
+    return cal.timeInMillis
+  }
+
+  fun computeInitialNightlyWorkerDelayMillis(
+    nowMillis: Long = System.currentTimeMillis(),
+    lastCheckMillis: Long = 0L
+  ): Long {
+    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val hour = nowCal.get(Calendar.HOUR_OF_DAY)
+    if (isNighttimeAutoCheckWindow(hour) && canRunAutoUpdateCheck(lastCheckMillis, nowMillis)) {
+      // Delay briefly so opening/installing inside the night window never fires GitHub on startup
+      return TimeUnit.MINUTES.toMillis(15)
+    }
+    val nextNightCal = Calendar.getInstance().apply {
+      timeInMillis = nowMillis
+      set(Calendar.HOUR_OF_DAY, 20)
+      set(Calendar.MINUTE, 5)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+      if (timeInMillis <= nowMillis || !canRunAutoUpdateCheck(lastCheckMillis, timeInMillis)) {
+        add(Calendar.DAY_OF_YEAR, 1)
+      }
+    }
+    return (nextNightCal.timeInMillis - nowMillis).coerceAtLeast(TimeUnit.MINUTES.toMillis(15))
+  }
+
+  fun cacheUpdateInfo(context: Context, updateInfo: AppUpdateInfo) {
+    if (!updateInfo.hasUpdate) return
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+      .putString(KEY_CACHED_VERSION, updateInfo.latestVersionName)
+      .putString(KEY_CACHED_NOTES, updateInfo.releaseNotes)
+      .putString(KEY_CACHED_APK_URL, updateInfo.apkDownloadUrl ?: "")
+      .putString(KEY_CACHED_HTML_URL, updateInfo.htmlUrl)
+      .putString(KEY_CACHED_APK_NAME, updateInfo.apkFileName ?: "")
+      .apply()
+  }
+
+  fun getCachedOrPendingUpdateInfo(context: Context): AppUpdateInfo? {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val currentVersion = BuildConfig.VERSION_NAME
+    val pendingVersion = prefs.getString(KEY_PENDING_NOTIF_VERSION, null)?.takeIf { it.isNotBlank() }
+    val version = pendingVersion ?: prefs.getString(KEY_CACHED_VERSION, null)?.takeIf { it.isNotBlank() } ?: return null
+    if (!isVersionNewer(version, currentVersion)) return null
+
+    val isPending = pendingVersion == version
+    val notes = prefs.getString(if (isPending) KEY_PENDING_NOTIF_NOTES else KEY_CACHED_NOTES, "") ?: ""
+    val apkUrl = prefs.getString(if (isPending) KEY_PENDING_NOTIF_APK_URL else KEY_CACHED_APK_URL, "")?.takeIf { it.isNotBlank() }
+    val htmlUrl = prefs.getString(if (isPending) KEY_PENDING_NOTIF_HTML_URL else KEY_CACHED_HTML_URL, null)
+      ?.takeIf { it.isNotBlank() }
+      ?: "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
+    val apkName = prefs.getString(if (isPending) KEY_PENDING_NOTIF_APK_NAME else KEY_CACHED_APK_NAME, "")?.takeIf { it.isNotBlank() }
+
+    return AppUpdateInfo(
+      hasUpdate = true,
+      latestVersionName = version,
+      currentVersionName = currentVersion,
+      releaseNotes = notes,
+      apkDownloadUrl = apkUrl,
+      htmlUrl = htmlUrl,
+      apkFileName = apkName,
+      errorMessage = null
+    )
+  }
+
+  fun clearPendingUpdateNotification(context: Context) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+      .remove(KEY_PENDING_NOTIF_VERSION)
+      .remove(KEY_PENDING_NOTIF_NOTES)
+      .remove(KEY_PENDING_NOTIF_APK_URL)
+      .remove(KEY_PENDING_NOTIF_HTML_URL)
+      .remove(KEY_PENDING_NOTIF_APK_NAME)
+      .apply()
+  }
+
+  fun hasPendingUpdateNotification(context: Context): Boolean {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return !prefs.getString(KEY_PENDING_NOTIF_VERSION, null).isNullOrBlank()
+  }
+
+  /**
+   * Handles an update discovered during the nightly automatic check:
+   * - If currently inside 8:00 AM - 9:00 PM (which includes 8:00 PM - 9:00 PM), sends notification immediately.
+   * - If outside (9:00 PM - 5:00 AM sleeping hours), queues it locally and schedules an 8:00 AM alarm.
+   */
+  fun handleNightlyUpdateFound(
+    context: Context,
+    updateInfo: AppUpdateInfo,
+    nowMillis: Long = System.currentTimeMillis()
+  ) {
+    if (!updateInfo.hasUpdate) return
+    cacheUpdateInfo(context, updateInfo)
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val lastNotified = prefs.getString(KEY_LAST_NOTIFIED_VERSION, null)
+    if (lastNotified == updateInfo.latestVersionName) {
+      clearPendingUpdateNotification(context)
+      return
+    }
+
+    val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val hour = cal.get(Calendar.HOUR_OF_DAY)
+    if (isDaytimeNotificationWindow(hour)) {
+      showUpdateNotification(context, updateInfo)
+      prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, updateInfo.latestVersionName).apply()
+      clearPendingUpdateNotification(context)
+    } else {
+      prefs.edit()
+        .putString(KEY_PENDING_NOTIF_VERSION, updateInfo.latestVersionName)
+        .putString(KEY_PENDING_NOTIF_NOTES, updateInfo.releaseNotes)
+        .putString(KEY_PENDING_NOTIF_APK_URL, updateInfo.apkDownloadUrl ?: "")
+        .putString(KEY_PENDING_NOTIF_HTML_URL, updateInfo.htmlUrl)
+        .putString(KEY_PENDING_NOTIF_APK_NAME, updateInfo.apkFileName ?: "")
+        .apply()
+      val nextDaytimeMillis = computeNextDaytimeNotificationMillis(nowMillis)
+      com.example.alarm.PrayerAlarmScheduler.scheduleQueuedUpdateNotificationAlarm(context, nextDaytimeMillis)
+    }
+  }
+
+  fun deliverPendingUpdateNotificationIfWindowOpen(
+    context: Context,
+    nowMillis: Long = System.currentTimeMillis()
+  ): Boolean {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val pendingVersion = prefs.getString(KEY_PENDING_NOTIF_VERSION, null)?.takeIf { it.isNotBlank() } ?: return false
+    if (!isVersionNewer(pendingVersion, BuildConfig.VERSION_NAME)) {
+      clearPendingUpdateNotification(context)
+      return false
+    }
+
+    val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val hour = cal.get(Calendar.HOUR_OF_DAY)
+    if (!isDaytimeNotificationWindow(hour)) {
+      com.example.alarm.PrayerAlarmScheduler.scheduleQueuedUpdateNotificationAlarm(
+        context,
+        computeNextDaytimeNotificationMillis(nowMillis)
+      )
+      return false
+    }
+
+    val pendingInfo = AppUpdateInfo(
+      hasUpdate = true,
+      latestVersionName = pendingVersion,
+      currentVersionName = BuildConfig.VERSION_NAME,
+      releaseNotes = prefs.getString(KEY_PENDING_NOTIF_NOTES, "") ?: "",
+      apkDownloadUrl = prefs.getString(KEY_PENDING_NOTIF_APK_URL, "")?.takeIf { it.isNotBlank() },
+      htmlUrl = prefs.getString(KEY_PENDING_NOTIF_HTML_URL, null)?.takeIf { it.isNotBlank() }
+        ?: "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases",
+      apkFileName = prefs.getString(KEY_PENDING_NOTIF_APK_NAME, "")?.takeIf { it.isNotBlank() },
+      errorMessage = null
+    )
+    cacheUpdateInfo(context, pendingInfo)
+    val lastNotified = prefs.getString(KEY_LAST_NOTIFIED_VERSION, null)
+    if (lastNotified != pendingVersion) {
+      showUpdateNotification(context, pendingInfo)
+      prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, pendingVersion).apply()
+    }
+    clearPendingUpdateNotification(context)
+    return true
   }
 
   /**
@@ -209,6 +433,20 @@ object AppUpdateManager {
    */
   suspend fun checkForUpdates(context: Context): AppUpdateInfo = withContext(Dispatchers.IO) {
     val currentVersion = BuildConfig.VERSION_NAME
+    if (DataSaverManager.isBlockedByDataSaver(context)) {
+      val msg = DataSaverManager.getUpdateBlockedMessage(context)
+      Log.d(TAG, "Skipping APK update check: $msg")
+      return@withContext AppUpdateInfo(
+        hasUpdate = false,
+        latestVersionName = currentVersion,
+        currentVersionName = currentVersion,
+        releaseNotes = "",
+        apkDownloadUrl = null,
+        htmlUrl = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases",
+        apkFileName = null,
+        errorMessage = msg
+      )
+    }
     try {
       val releasesList = mutableListOf<JSONObject>()
       var httpCode = 0
@@ -337,8 +575,9 @@ object AppUpdateManager {
     }
 
     val intent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("SHOW_UPDATE_DIALOG", true)
+      com.example.util.FeatureLaunchIntentHelper.attachNotificationEventId(this)
     }
     val pendingIntent = PendingIntent.getActivity(
       context,
@@ -375,6 +614,10 @@ object AppUpdateManager {
    * Cleans up any previously downloaded leftover APKs before starting.
    */
   fun startApkDownload(context: Context, downloadUrl: String, fileName: String?): Long {
+    if (DataSaverManager.isBlockedByDataSaver(context)) {
+      Toast.makeText(context, DataSaverManager.getUpdateBlockedMessage(context), Toast.LENGTH_LONG).show()
+      return -1L
+    }
     // 1. Clean up old leftover APKs first
     cleanUpOldApkFiles(context)
 
@@ -428,12 +671,17 @@ object AppUpdateManager {
     }
 
     val uri = Uri.parse(downloadUrl)
+    val dataSaverOn = DataSaverManager.isDataSaverEnabled(context)
     val request = DownloadManager.Request(uri).apply {
       setTitle("My Own Prayer Update")
       setDescription("Downloading $actualFileName...")
       setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
       setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, actualFileName)
       setMimeType("application/vnd.android.package-archive")
+      if (dataSaverOn) {
+        setAllowedOverMetered(false)
+        setAllowedOverRoaming(false)
+      }
     }
 
     val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager

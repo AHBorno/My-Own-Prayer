@@ -37,4 +37,7 @@ interface PrayerDao {
 
   @Query("DELETE FROM daily_prayer_times WHERE date < :beforeDate")
   suspend fun deleteOldPrayers(beforeDate: String)
+
+  @Query("DELETE FROM daily_prayer_times")
+  suspend fun clearAllPrayers()
 }

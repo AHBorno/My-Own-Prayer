@@ -101,6 +101,29 @@ object DataSaverManager {
     }
   }
 
+  fun isInternetAllowedForNetwork(
+    isDataSaverEnabled: Boolean,
+    netType: NetworkType
+  ): Boolean {
+    if (!isDataSaverEnabled) {
+      return true
+    }
+    return when (netType) {
+      NetworkType.MOBILE_DATA -> false
+      NetworkType.HOTSPOT -> false
+      NetworkType.UNMETERED_WIFI -> true
+      NetworkType.OTHER_ALLOWED -> true
+      NetworkType.NONE -> false
+    }
+  }
+
+  fun isBlockedByDataSaverForNetwork(
+    isDataSaverEnabled: Boolean,
+    netType: NetworkType
+  ): Boolean {
+    return isDataSaverEnabled && (netType == NetworkType.MOBILE_DATA || netType == NetworkType.HOTSPOT)
+  }
+
   /**
    * Returns whether the app is allowed to use internet under current Data Saver conditions.
    * If Data Saver is OFF: returns true (if internet capability is present).
@@ -110,17 +133,29 @@ object DataSaverManager {
    *   - Normal Wi-Fi: TRUE (allowed, Wi-Fi won't have any effect)
    */
   fun isInternetAllowed(context: Context): Boolean {
-    if (!isDataSaverEnabled(context)) {
-      return true
-    }
-    val netType = getCurrentNetworkType(context)
-    return when (netType) {
-      NetworkType.MOBILE_DATA -> false
-      NetworkType.HOTSPOT -> false
-      NetworkType.UNMETERED_WIFI -> true
-      NetworkType.OTHER_ALLOWED -> true
-      NetworkType.NONE -> false
-    }
+    val enabled = isDataSaverEnabled(context)
+    if (!enabled) return true
+    return isInternetAllowedForNetwork(enabled, getCurrentNetworkType(context))
+  }
+
+  /**
+   * Returns true strictly when Data Saver is enabled AND the active connection is
+   * Mobile Data or a Portable/Metered Hotspot.
+   */
+  fun isBlockedByDataSaver(context: Context): Boolean {
+    val enabled = isDataSaverEnabled(context)
+    if (!enabled) return false
+    return isBlockedByDataSaverForNetwork(enabled, getCurrentNetworkType(context))
+  }
+
+  fun getUpdateBlockedMessage(context: Context): String {
+    val lang = AppLanguageHelper.getSavedLanguage(context)
+    return AppLanguageHelper.getString("data_saver_update_blocked", lang)
+  }
+
+  fun getCloudSyncQueuedMessage(context: Context): String {
+    val lang = AppLanguageHelper.getSavedLanguage(context)
+    return AppLanguageHelper.getString("data_saver_cloud_sync_queued", lang)
   }
 
   fun getStatusDescription(context: Context, lang: String): String {

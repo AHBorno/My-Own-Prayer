@@ -29,6 +29,12 @@ data class IncrementResult(
   val targetReached: Boolean
 )
 
+data class TasbeehCountSnapshot(
+  val currentCount: Int,
+  val totalCount: Long,
+  val roundCount: Int
+)
+
 object TasbeehPreferences {
   private const val TAG = "TasbeehPreferences"
   private const val PREFS_NAME = "tasbeeh_prefs"
@@ -156,6 +162,35 @@ object TasbeehPreferences {
   fun getRoundCount(context: Context): Int {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     return prefs.getInt(KEY_ROUNDS, 0)
+  }
+
+  fun getCountSnapshot(context: Context): TasbeehCountSnapshot {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return TasbeehCountSnapshot(
+      currentCount = prefs.getInt(KEY_COUNT, 0).coerceAtLeast(0),
+      totalCount = prefs.getLong(KEY_TOTAL, 0L).coerceAtLeast(0L),
+      roundCount = prefs.getInt(KEY_ROUNDS, 0).coerceAtLeast(0)
+    )
+  }
+
+  /**
+   * Restores only current count, lifetime total, and completed rounds from cloud backup,
+   * preserving local dhikr phrase selection, target, vibration, and sound settings.
+   */
+  @Synchronized
+  fun applySyncedCounts(
+    context: Context,
+    currentCount: Int,
+    totalCount: Long,
+    roundCount: Int
+  ) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit()
+      .putInt(KEY_COUNT, currentCount.coerceIn(0, 1_000_000))
+      .putLong(KEY_TOTAL, totalCount.coerceIn(0L, 1_000_000_000L))
+      .putInt(KEY_ROUNDS, roundCount.coerceIn(0, 1_000_000))
+      .apply()
+    notifyWidgetUpdate(context)
   }
 
   fun getTargetCount(context: Context): Int {

@@ -23,14 +23,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -106,6 +110,12 @@ fun ImportantPrayersDialog(
   var selectedTabIndex by remember { mutableIntStateOf(0) }
   val currentPrayer = prayers.getOrElse(selectedTabIndex) { prayers[0] }
 
+  val maxDialogHeight = if (isLandscape) {
+    (configuration.screenHeightDp.dp - 28.dp).coerceIn(300.dp, 420.dp)
+  } else {
+    (configuration.screenHeightDp.dp - 96.dp).coerceIn(440.dp, 760.dp)
+  }
+
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(
@@ -116,9 +126,16 @@ fun ImportantPrayersDialog(
   ) {
     Surface(
       modifier = modifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.surface),
-      color = MaterialTheme.colorScheme.surface
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(horizontal = if (isLandscape) 16.dp else 10.dp, vertical = if (isLandscape) 8.dp else 14.dp)
+        .fillMaxWidth(if (isLandscape) 0.94f else 1f)
+        .widthIn(max = 760.dp)
+        .fillMaxHeight(if (isLandscape) 0.94f else 0.88f)
+        .heightIn(max = maxDialogHeight)
+        .clip(RoundedCornerShape(24.dp)),
+      shape = RoundedCornerShape(24.dp),
+      color = MaterialTheme.colorScheme.surface,
+      tonalElevation = 8.dp
     ) {
       Column(
         modifier = Modifier.fillMaxSize()
@@ -137,8 +154,8 @@ fun ImportantPrayersDialog(
               )
             )
             .padding(
-              top = if (isLandscape) 10.dp else 36.dp,
-              bottom = if (isLandscape) 8.dp else 12.dp,
+              top = if (isLandscape) 12.dp else 18.dp,
+              bottom = if (isLandscape) 10.dp else 14.dp,
               start = 16.dp,
               end = 16.dp
             )
@@ -168,27 +185,16 @@ fun ImportantPrayersDialog(
                     modifier = Modifier.size(if (isLandscape) 20.dp else 24.dp)
                   )
                 }
-                Column {
-                  Text(
-                    text = when (selectedLang) {
-                      AppLanguageHelper.LANG_BN -> "কিছু গুরুত্বপূর্ণ সালাত"
-                      AppLanguageHelper.LANG_AR -> "صلوات مهمة ومأثورة"
-                      else -> "Important Special Prayers"
-                    },
-                    style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                  )
-                  Text(
-                    text = when (selectedLang) {
-                      AppLanguageHelper.LANG_BN -> "ইস্তিখারা, সালাতুল হাজাত ও সালাতুত তাসবীহ"
-                      AppLanguageHelper.LANG_AR -> "الاستخارة، صلاة الحاجة، صلاة التسابيح"
-                      else -> "Istikhara, Salatul Hajat & Salatut Tasbih"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFD1FAE5)
-                  )
-                }
+                Text(
+                  text = when (selectedLang) {
+                    AppLanguageHelper.LANG_BN -> "কিছু গুরুত্বপূর্ণ সালাত"
+                    AppLanguageHelper.LANG_AR -> "صلوات مهمة ومأثورة"
+                    else -> "Important Special Prayers"
+                  },
+                  style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = Color.White
+                )
               }
 
               if (isLandscape) {
@@ -348,7 +354,9 @@ fun ImportantPrayersDialog(
 
         // Content Body
         Box(
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
           contentAlignment = Alignment.TopCenter
         ) {
           LazyColumn(
@@ -356,7 +364,7 @@ fun ImportantPrayersDialog(
               .fillMaxHeight()
               .widthIn(max = 840.dp)
               .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
           ) {
             // 1. Prayer Title & Rak'ah Pill

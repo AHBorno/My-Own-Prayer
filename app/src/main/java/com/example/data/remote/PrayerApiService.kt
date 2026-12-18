@@ -63,7 +63,8 @@ interface PrayerApiService {
     @Query("city") city: String,
     @Query("country") country: String,
     @Query("method") method: Int = 1, // 1 = University of Islamic Sciences, Karachi
-    @Query("school") school: Int = 1  // 1 = Hanafi (Default)
+    @Query("school") school: Int = 1, // 1 = Hanafi (Default)
+    @Query("calendarMethod") calendarMethod: String = "HJCoSA"
   ): AladhanApiResponse
 
   @GET("v1/timings/{timestamp}")
@@ -72,7 +73,8 @@ interface PrayerApiService {
     @Query("latitude") latitude: Double,
     @Query("longitude") longitude: Double,
     @Query("method") method: Int = 1,
-    @Query("school") school: Int = 1  // 1 = Hanafi (Default)
+    @Query("school") school: Int = 1, // 1 = Hanafi (Default)
+    @Query("calendarMethod") calendarMethod: String = "HJCoSA"
   ): AladhanApiResponse
 
   companion object {
@@ -104,6 +106,24 @@ interface PrayerApiService {
       sharedRetrofit.create(PrayerApiService::class.java)
     }
 
+    /**
+     * Returns an AlAdhan `calendarMethod` ONLY when it represents genuine local moon-sighting
+     * or official national Hijri authority for [country]. Returns `null` for all other regions
+     * so Saudi `HJCoSA` announcements are never mistakenly copied as another country's local date.
+     */
+    fun getLocalCalendarMethodIfAuthoritative(country: String): String? {
+      val c = country.trim().lowercase(java.util.Locale.US)
+      return when {
+        c.contains("saudi") || c.contains("arabia") ||
+          c.contains("emirates") || c.contains("dubai") || c.contains("uae") ||
+          c.contains("qatar") || c.contains("kuwait") || c.contains("bahrain") ||
+          c.contains("yemen") || c.contains("palestine") || c.contains("jordan") -> "HJCoSA"
+        c.contains("turkey") || c.contains("türkiye") || c.contains("turkiye") ||
+          c.contains("azerbaijan") -> "DIYANET"
+        else -> null
+      }
+    }
+
     fun getAladhanMethodForCountry(country: String): Int {
       val c = country.trim().lowercase(java.util.Locale.US)
       return when {
@@ -112,13 +132,16 @@ interface PrayerApiService {
         c.contains("saudi") -> 4 // Umm Al-Qura
         c.contains("egypt") || c.contains("morocco") || c.contains("algeria") ||
           c.contains("tunisia") || c.contains("libya") || c.contains("sudan") ||
-          c.contains("yemen") || c.contains("syria") || c.contains("lebanon") ||
-          c.contains("jordan") || c.contains("palestine") || c.contains("iraq") -> 5 // Egyptian General Authority
+          c.contains("somalia") || c.contains("yemen") || c.contains("syria") ||
+          c.contains("lebanon") || c.contains("jordan") || c.contains("palestine") ||
+          c.contains("iraq") -> 5 // Egyptian General Authority
+        c.contains("kuwait") -> 9 // Kuwait
+        c.contains("qatar") -> 10 // Qatar
         c.contains("emirates") || c.contains("dubai") || c.contains("uae") ||
-          c.contains("qatar") || c.contains("kuwait") || c.contains("oman") -> 8 // Gulf
-        c.contains("turkey") -> 13 // Diyanet
+          c.contains("oman") -> 8 // Gulf
+        c.contains("turkey") || c.contains("türkiye") || c.contains("turkiye") -> 13 // Diyanet
         c.contains("singapore") || c.contains("malaysia") || c.contains("indonesia") ||
-          c.contains("brunei") -> 11 // Singapore / Majlis Ugama Islam
+          c.contains("brunei") || c.contains("thailand") || c.contains("philippines") -> 11 // Singapore / Majlis Ugama Islam
         c.contains("united states") || c.contains("usa") || c.contains("canada") -> 2 // ISNA
         else -> 3 // Muslim World League
       }

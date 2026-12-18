@@ -427,6 +427,44 @@ class ExampleUnitTest {
     assertTrue("AR title contains مواقيت", titleAr.contains("مواقيت"))
     assertTrue("AR body contains 30 or ٣٠", bodyAr.contains("30") || bodyAr.contains("٣٠") || bodyAr.contains("ثلاثين"))
   }
+
+  @Test
+  fun prayerEndTimes_exactEndMillisForEveryPrayerWindow() {
+    val tz = java.util.TimeZone.getTimeZone("Asia/Dhaka")
+    val today = PrayerEntity(
+      date = "2026-12-05",
+      city = "Dhaka",
+      country = "Bangladesh",
+      fajr = "05:06",
+      sunrise = "06:24",
+      dhuhr = "11:50",
+      asr = "15:18",
+      maghrib = "17:15",
+      isha = "18:33"
+    )
+    val tomorrow = today.copy(date = "2026-12-06", fajr = "05:07")
+
+    val sunriseMillis = PrayerAlarmScheduler.parsePrayerTimeToMillis("2026-12-05", "06:24", tz)
+    val dhuhrMillis = PrayerAlarmScheduler.parsePrayerTimeToMillis("2026-12-05", "11:50", tz)
+    val asrMillis = PrayerAlarmScheduler.parsePrayerTimeToMillis("2026-12-05", "15:18", tz)
+    val maghribMillis = PrayerAlarmScheduler.parsePrayerTimeToMillis("2026-12-05", "17:15", tz)
+    val ishaMillis = PrayerAlarmScheduler.parsePrayerTimeToMillis("2026-12-05", "18:33", tz)
+    val todayFajrMillis = PrayerAlarmScheduler.parsePrayerTimeToMillis("2026-12-05", "05:06", tz)
+    val tomorrowFajrMillis = PrayerAlarmScheduler.parsePrayerTimeToMillis("2026-12-06", "05:07", tz)
+
+    assertEquals(sunriseMillis, PrayerAlarmScheduler.computePrayerEndTimeMillis("Fajr", todayFajrMillis, today, tomorrow, tz))
+    assertEquals((sunriseMillis + dhuhrMillis) / 2L, PrayerAlarmScheduler.computePrayerEndTimeMillis("Ishraq", sunriseMillis + 15 * 60_000L, today, tomorrow, tz))
+    assertEquals(dhuhrMillis - 5 * 60_000L, PrayerAlarmScheduler.computePrayerEndTimeMillis("Duha", (sunriseMillis + dhuhrMillis) / 2L, today, tomorrow, tz))
+    assertEquals(asrMillis, PrayerAlarmScheduler.computePrayerEndTimeMillis("Dhuhr", dhuhrMillis, today, tomorrow, tz))
+    assertEquals(maghribMillis - 15 * 60_000L, PrayerAlarmScheduler.computePrayerEndTimeMillis("Asr", asrMillis, today, tomorrow, tz))
+    assertEquals(ishaMillis, PrayerAlarmScheduler.computePrayerEndTimeMillis("Maghrib", maghribMillis, today, tomorrow, tz))
+    assertEquals(tomorrowFajrMillis, PrayerAlarmScheduler.computePrayerEndTimeMillis("Isha", ishaMillis, today, tomorrow, tz))
+
+    // Early morning Tahajjud ends at same-day Fajr
+    val earlyTahajjud = todayFajrMillis - (2 * 3600_000L)
+    assertEquals(todayFajrMillis, PrayerAlarmScheduler.computePrayerEndTimeMillis("Tahajjud", earlyTahajjud, today, tomorrow, tz))
+  }
 }
+
 
 

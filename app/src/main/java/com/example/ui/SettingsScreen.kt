@@ -155,18 +155,13 @@ fun SettingsScreen(
     topBar = {
       TopAppBar(
         title = {
-          Column {
-            Text(
-              text = AppLanguageHelper.getString("settings", currentLanguage),
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold
-            )
-            Text(
-              text = AppLanguageHelper.getString("settings_sub", currentLanguage),
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
+          Text(
+            text = AppLanguageHelper.getString("settings", currentLanguage),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
         },
         navigationIcon = {
           IconButton(
@@ -382,6 +377,10 @@ fun SettingsScreen(
 
               themes.forEach { (mode, title, icon) ->
                 val isSelected = currentTheme == mode
+                val (originModifier, triggerThemeClick) = rememberThemeButtonOriginAndTrigger(
+                  themeMode = mode,
+                  onThemeSelected = onThemeSelected
+                )
                 Surface(
                   shape = RoundedCornerShape(12.dp),
                   color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -391,8 +390,9 @@ fun SettingsScreen(
                   ),
                   modifier = Modifier
                     .weight(1f)
+                    .then(originModifier)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onThemeSelected(mode) }
+                    .clickable { triggerThemeClick() }
                     .testTag("settings_screen_theme_$mode")
                 ) {
                   Column(

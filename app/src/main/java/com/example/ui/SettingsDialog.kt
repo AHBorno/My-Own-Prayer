@@ -144,6 +144,10 @@ fun SettingsDialog(
         .padding(vertical = 16.dp)
         .testTag("settings_dialog")
     ) {
+      ThemeRevealHost(
+        currentTheme = currentTheme,
+        modifier = Modifier.fillMaxWidth()
+      ) {
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -327,6 +331,10 @@ fun SettingsDialog(
             ) {
               themes.forEach { (code, label, icon) ->
                 val isSelected = currentTheme == code
+                val (originModifier, triggerThemeClick) = rememberThemeButtonOriginAndTrigger(
+                  themeMode = code,
+                  onThemeSelected = onThemeSelected
+                )
                 Surface(
                   shape = RoundedCornerShape(12.dp),
                   color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
@@ -335,8 +343,9 @@ fun SettingsDialog(
                   } else null,
                   modifier = Modifier
                     .weight(1f)
+                    .then(originModifier)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onThemeSelected(code) }
+                    .clickable { triggerThemeClick() }
                     .testTag("settings_theme_$code")
                 ) {
                   Column(
@@ -899,6 +908,7 @@ fun SettingsDialog(
         ) {
           Text(AppLanguageHelper.getString("close", currentLanguage))
         }
+      }
       }
     }
   }

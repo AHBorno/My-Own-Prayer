@@ -25,10 +25,12 @@ class BootCompletedReceiver : BroadcastReceiver() {
     Log.d(TAG, "BootCompletedReceiver triggered on action: $action")
 
     if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-      context.getSharedPreferences("prayer_settings_prefs", Context.MODE_PRIVATE)
-        .edit()
-        .putBoolean("key_has_completed_first_launch_setup", true)
-        .apply()
+      val settingsPrefs = context.getSharedPreferences("prayer_settings_prefs", Context.MODE_PRIVATE)
+      if (!settingsPrefs.contains("key_has_completed_first_launch_setup")) {
+        settingsPrefs.edit()
+          .putBoolean("key_has_completed_first_launch_setup", true)
+          .apply()
+      }
     }
 
     val isExactAlarmPermChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -42,8 +44,9 @@ class BootCompletedReceiver : BroadcastReceiver() {
         action == Intent.ACTION_TIMEZONE_CHANGED ||
         isExactAlarmPermChanged) {
 
-      // Ensure periodic WorkManager task and internet-connected sync are active
+      // Ensure periodic WorkManager task, nightly update check, and internet-connected sync are active
       PrayerSyncManager.scheduleIdleDailySync(context)
+      PrayerSyncManager.scheduleNightlyAppUpdateCheck(context)
       PrayerSyncManager.scheduleInternetSyncWorker(context)
 
       val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -59,6 +62,10 @@ class BootCompletedReceiver : BroadcastReceiver() {
       CoroutineScope(Dispatchers.IO).launch {
         try {
           PrayerAlarmScheduler.scheduleUpcomingAlarms(context, allowRecentCatchUp = true)
+          if (com.example.update.AppUpdateManager.hasPendingUpdateNotification(context)) {
+            com.example.update.AppUpdateManager.deliverPendingUpdateNotificationIfWindowOpen(context)
+          }
+          com.example.util.WidgetThemeHelper.updateAllAppWidgets(context)
           Log.d(TAG, "Rescheduled upcoming prayer alarms after system event: $action")
         } catch (e: Exception) {
           Log.e(TAG, "Failed to reschedule on $action", e)

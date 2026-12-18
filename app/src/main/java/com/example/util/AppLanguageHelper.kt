@@ -457,6 +457,22 @@ object AppLanguageHelper {
     }
   }
 
+  fun getEidAlAdhaNotificationTitle(lang: String): String {
+    return when (lang) {
+      LANG_BN -> "🌙 ঈদুল আজহা মোবারক! (Eid Mubarak)"
+      LANG_AR -> "🌙 عيد أضحى مبارك!"
+      else -> "🌙 Eid al-Adha Mubarak!"
+    }
+  }
+
+  fun getEidAlAdhaNotificationBody(lang: String): String {
+    return when (lang) {
+      LANG_BN -> "তাক্বাব্বালাল্লাহু মিন্না ওয়া মিনকুম। পবিত্র ঈদুল আজহার আনন্দময় সকাল ও বরকতময় দিনের শুভেচ্ছা।"
+      LANG_AR -> "تقبل الله منا ومنكم صالح الأعمال، وكل عام وأنتم بخير بمناسبة حلول عيد الأضحى المبارك."
+      else -> "Taqabbal Allahu minna wa minkum. Wishing you and your loved ones a blessed and joyful Eid al-Adha morning!"
+    }
+  }
+
   /**
    * General UI Strings.
    * NOTE: The app name NEVER changes regardless of language selection.
@@ -498,9 +514,9 @@ object AppLanguageHelper {
         else -> "Block mobile data & hotspot internet (Wi-Fi unaffected)"
       }
       "data_saver_active_desc" -> when (lang) {
-        LANG_BN -> "চালু: মোবাইল ডাটা বা যেকোনো হটস্পটের সাথে সংযুক্ত থাকলে ইন্টারনেট বন্ধ থাকবে। সাধারণ ওয়াইফাই স্বাভাবিকভাবে চলবে।"
-        LANG_AR -> "مفعل: لن يستخدم التطبيق الإنترنت عبر بيانات الهاتف أو أي نقطة اتصال شخصية. شبكات الواي فاي العادية تعمل دون قيود."
-        else -> "Active: The app won't use internet from mobile data or if connected to any hotspot. Regular Wi-Fi is unaffected."
+        LANG_BN -> "চালু: মোবাইল ডাটা বা যেকোনো হটস্পটে ইন্টারনেট, অ্যাপ আপডেট চেক এবং ক্লাউড সিঙ্ক বন্ধ থাকবে (পরিবর্তনগুলো কিউয়ে জমা থাকবে এবং ওয়াইফাই পেলে আপলোড হবে)। সাধারণ ওয়াইফাই স্বাভাবিকভাবে চলবে।"
+        LANG_AR -> "مفعل: يتم إيقاف الإنترنت والتحقق من تحديثات التطبيق والمزامنة السحابية على بيانات الهاتف أو نقاط الاتصال (تُحفظ التغييرات في الانتظار حتى الاتصال بالواي فاي). شبكات الواي فاي العادية تعمل دون قيود."
+        else -> "Active: Internet, APK update checks, and Cloud Sync are paused on mobile data or any hotspot (Cloud Sync changes are queued until Wi-Fi). Regular Wi-Fi is unaffected."
       }
       "data_saver_inactive_desc" -> when (lang) {
         LANG_BN -> "বন্ধ: সকল ধরণের ইন্টারনেট সংযোগ (মোবাইল ডাটা, হটস্পট এবং ওয়াইফাই) অনুমোদিত।"
@@ -521,6 +537,21 @@ object AppLanguageHelper {
         LANG_BN -> "ওয়াইফাই সংযুক্ত: ইন্টারনেট সচল রয়েছে (ওয়াইফাই বাধামুক্ত)"
         LANG_AR -> "متصل بشبكة واي فاي: الإنترنت يعمل بحرية (الواي فاي غير مقيد)"
         else -> "Connected via Wi-Fi: Internet active (Wi-Fi unaffected)"
+      }
+      "data_saver_update_blocked" -> when (lang) {
+        LANG_BN -> "ডাটা সেভার চালু রয়েছে: মোবাইল ডাটা বা হটস্পটে অ্যাপ আপডেট চেক বন্ধ থাকে। ওয়াইফাই সংযুক্ত করুন।"
+        LANG_AR -> "موفر البيانات مفعل: تم إيقاف التحقق من تحديثات التطبيق على بيانات الهاتف أو نقطة الاتصال. اتصل بالواي فاي."
+        else -> "Data Saver paused APK update check on Mobile Data/Hotspot. Connect to Wi-Fi or turn off Data Saver."
+      }
+      "data_saver_cloud_sync_queued" -> when (lang) {
+        LANG_BN -> "ডাটা সেভারের কারণে মোবাইল ডাটা/হটস্পটে ক্লাউড সিঙ্ক বন্ধ রয়েছে — পরিবর্তনগুলো কিউয়ে জমা আছে এবং ওয়াইফাই পেলে সিঙ্ক হবে।"
+        LANG_AR -> "موفر البيانات أوقف المزامنة السحابية على بيانات الهاتف/نقطة الاتصال — التغييرات في الانتظار وستتم المزامنة على الواي فاي."
+        else -> "Data Saver paused Cloud Sync on Mobile Data/Hotspot. Changes are queued and will sync on Wi-Fi."
+      }
+      "data_saver_cloud_restore_blocked" -> when (lang) {
+        LANG_BN -> "ডাটা সেভারের কারণে মোবাইল ডাটা/হটস্পটে ক্লাউড রিস্টোর বন্ধ রয়েছে। ওয়াইফাই সংযুক্ত করুন বা ডাটা সেভার বন্ধ করুন।"
+        LANG_AR -> "موفر البيانات أوقف الاستعادة السحابية على بيانات الهاتف/نقطة الاتصال. اتصل بالواي فاي أو أوقف موفر البيانات."
+        else -> "Data Saver paused Cloud Restore on Mobile Data/Hotspot. Connect to Wi-Fi or turn off Data Saver."
       }
       "github_token_title" -> when (lang) {
         LANG_BN -> "প্রাইভেট গিটহাব টোকেন (Private Repo Token)"
@@ -558,9 +589,9 @@ object AppLanguageHelper {
         else -> "Support This Project ❤️"
       }
       "support_popup_desc" -> when (lang) {
-        LANG_BN -> "বিজ্ঞাপনমুক্ত এবং নতুন ফিচারে সমৃদ্ধ রাখতে এই প্রজেক্টকে সমর্থন ও সহযোগিতা করুন।"
-        LANG_AR -> "ساهم في استمرار التطبيق مجاناً وبدون إعلانات من خلال دعم هذا المشروع."
-        else -> "Help keep this app ad-free and continually updated with new features by supporting this project."
+        LANG_BN -> "আপনার এই অবদান আমাকে অনেক উৎসাহিত করে এবং অ্যাপটিকে সম্পূর্ণ বিজ্ঞাপনমুক্ত রাখতে সাহায্য করে।"
+        LANG_AR -> "مساهمتك تشجعني كثيراً على مواصلة العمل، كما تساعدني في إبقاء هذا التطبيق خالياً من الإعلانات."
+        else -> "Your contribution encourages me a lot and also helps me keep this app completely ad-free."
       }
       "support_popup_btn_support" -> when (lang) {
         LANG_BN -> "আমার কাজকে সমর্থন করুন"
@@ -729,6 +760,11 @@ object AppLanguageHelper {
       "isha_makruh_desc" -> when (lang) { LANG_BN -> "মধ্যরাতের পর এশার ওয়াক্ত মাকরূহ কিন্তু ফজর পর্যন্ত আদায় করা যাবে"; LANG_AR -> "وقت العشاء مكروه بعد منتصف الليل ولكن يصح أداؤها حتى الفجر"; else -> "Isha is valid until Fajr, but delayed past Islamic midnight is Makruh" }
       "isha_makruh_soon_desc" -> when (lang) { LANG_BN -> "ইসলামিক মধ্যরাতে (%s) মাকরূহ ওয়াক্ত শুরু। উত্তম সময় শেষ হওয়ার পূর্বেই দ্রুত আদায় করে নিন।"; LANG_AR -> "يبدأ وقت الكراهة عند منتصف الليل الإسلامي (%s). بادر بالصلاة قبل خروج وقت الاختيار."; else -> "Makruh begins at Islamic midnight (%s). Pray soon before preferred time ends." }
       "isha_makruh_active_desc" -> when (lang) { LANG_BN -> "বর্তমানে মাকরূহ সময়ে রয়েছে (%s-এর পর)। বিলম্ব না করে ফজরের পূর্বেই আদায় করে নিন।"; LANG_AR -> "الوقت الآن مكروه (بعد %s). صلِّ قبل طلوع الفجر دون تأخير."; else -> "Currently in Makruh time (past %s). Pray before Fajr without further delay." }
+      "asr_makruh_hero" -> when (lang) { LANG_BN -> "পাশাপাশি আসর (মাকরূহ)"; LANG_AR -> "وأيضاً العصر (مكروه)"; else -> "Also Asr (Makruh)" }
+      "asr_makruh_soon_hero" -> when (lang) { LANG_BN -> "• ⏳ দ্রুত পড়ুন: মাকরূহ শুরু হবে %s-এ"; LANG_AR -> "• ⏳ بادر بالصلاة: تبدأ الكراهة الساعة %s"; else -> "• ⏳ Pray Soon: Makruh begins at %s" }
+      "asr_makruh_desc" -> when (lang) { LANG_BN -> "সূর্যাস্ত বিরতিতে আসরের ওয়াক্ত মাকরূহ কিন্তু মাগরিব পর্যন্ত আদায় করা যাবে"; LANG_AR -> "وقت العصر مكروه عند اصفرار الشمس والغروب ولكن يصح أداؤها حتى المغرب"; else -> "Asr is valid until Maghrib, but delayed into Sunset Transition is Makruh" }
+      "asr_makruh_soon_desc" -> when (lang) { LANG_BN -> "সূর্যাস্ত বিরতিতে (%s) মাকরূহ ওয়াক্ত শুরু। উত্তম সময় শেষ হওয়ার পূর্বেই দ্রুত আদায় করে নিন।"; LANG_AR -> "يبدأ وقت الكراهة عند اصفرار الشمس (%s). بادر بالصلاة قبل خروج وقت الاختيار."; else -> "Makruh begins at Sunset Transition (%s). Pray soon before preferred time ends." }
+      "asr_makruh_active_desc" -> when (lang) { LANG_BN -> "বর্তমানে মাকরূহ সময়ে রয়েছে (%s-এর পর)। বিলম্ব না করে মাগরিবের পূর্বেই আদায় করে নিন।"; LANG_AR -> "الوقت الآن مكروه (بعد %s). صلِّ قبل المغرب دون تأخير."; else -> "Currently in Makruh time (past %s). Pray before Maghrib without further delay." }
 
       // City Dialog
       "select_location" -> when (lang) { LANG_BN -> "শহর ও অবস্থান নির্বাচন"; LANG_AR -> "تحديد الموقع والمدينة"; else -> "Select Location" }
@@ -757,16 +793,147 @@ object AppLanguageHelper {
         LANG_AR -> "✓ تم التعديل تلقائياً بناءً على رؤية الهلال المحلية"
         else -> "✓ Automatically adjusted based on local moon sighting"
       }
+      "auto_moon_sighting_local_desc" -> when (lang) {
+        LANG_BN -> "✓ আপনার এলাকার স্থানীয় চাঁদ দেখার তথ্য অনুযায়ী সমন্বিত"
+        LANG_AR -> "✓ متزامن مع رؤية الهلال الرسمية في منطقتك"
+        else -> "✓ Synced to official local moon sighting in your area"
+      }
+      "auto_moon_sighting_sweep_desc" -> when (lang) {
+        LANG_BN -> "✓ সৌর-চক্র (সৌদি → পশ্চিম → পূর্ব) অনুযায়ী স্বয়ংক্রিয়ভাবে হিসাবকৃত"
+        LANG_AR -> "✓ محسوب تلقائياً بتتابع غروب الشمس (السعودية ← الغرب ← الشرق)"
+        else -> "✓ Auto-calculated via Solar-Sweep (Saudi → West → East)"
+      }
       "manual_moon_sighting_desc" -> when (lang) {
         LANG_BN -> "ম্যানুয়াল সমন্বয় সক্রিয় • চাঁদ দেখার সাথে মেলাতে 'স্বয়ংক্রিয়' চাপুন"
         LANG_AR -> "التعديل اليدوي مفعّل • انقر على 'تلقائي' للمزامنة مع الهلال"
         else -> "Manual adjustment active • Tap 'Auto' to sync with local moon sighting"
       }
-      "synced_live" -> when (lang) { LANG_BN -> "ওয়েব সিঙ্ক"; LANG_AR -> "محدث مباشر"; else -> "Web Sync" }
+      "synced_live" -> when (lang) { LANG_BN -> "স্থানীয় সিঙ্ক"; LANG_AR -> "رصد محلي"; else -> "Local Sighting" }
+      "synced_solar_sweep" -> when (lang) { LANG_BN -> "সৌর-চক্র সিঙ্ক"; LANG_AR -> "حساب الهلال"; else -> "Solar-Sweep" }
       "today_button" -> when (lang) { LANG_BN -> "আজ"; LANG_AR -> "اليوم"; else -> "Today" }
       "day_suffix" -> when (lang) { LANG_BN -> "হিজরি"; LANG_AR -> "هـ"; else -> "AH" }
       "gregorian" -> when (lang) { LANG_BN -> "ইংরেজি"; LANG_AR -> "ميلادي"; else -> "Gregorian" }
       "hijri" -> when (lang) { LANG_BN -> "হিজরি"; LANG_AR -> "هجري"; else -> "Hijri" }
+      "hijri_tap_date_hint" -> when (lang) {
+        LANG_BN -> "ঐ দিনের নামাজের সময় দেখতে যেকোনো তারিখে চেপে ধরে রাখুন"
+        LANG_AR -> "اضغط مطولاً على أي تاريخ لعرض مواقيت الصلاة لذلك اليوم"
+        else -> "Hold any date to view its prayer times"
+      }
+      "hijri_day_prayers_title" -> when (lang) {
+        LANG_BN -> "দিনের নামাজের সময়সূচি"
+        LANG_AR -> "مواقيت الصلاة لليوم"
+        else -> "Day Prayer Schedule"
+      }
+      "hijri_offline_zero_storage" -> when (lang) {
+        LANG_BN -> "অফলাইন গণনা • কোনো স্টোরেজ খরচ হয়নি"
+        LANG_AR -> "حساب فوري بدون إنترنت • لا يستهلك مساحة"
+        else -> "Calculated offline • Zero storage used"
+      }
+      "hijri_saved_schedule_badge" -> when (lang) {
+        LANG_BN -> "সংরক্ষিত সময়সূচি"
+        LANG_AR -> "من الجدول المحفوظ"
+        else -> "Saved schedule"
+      }
+      "hijri_voluntary_times" -> when (lang) {
+        LANG_BN -> "নফল ও সুন্নত সময়"
+        LANG_AR -> "النوافل والسنن"
+        else -> "Voluntary & Sunnah"
+      }
+      "hijri_makruh_forbidden" -> when (lang) {
+        LANG_BN -> "মাকরূহ ও নিষিদ্ধ সময়"
+        LANG_AR -> "أوقات الكراهة والنهي"
+        else -> "Makruh & Forbidden"
+      }
+      "hijri_islamic_midnight" -> when (lang) {
+        LANG_BN -> "ইসলামিক মধ্যরাত (এশা মাকরূহ)"
+        LANG_AR -> "منتصف الليل (كراهة العشاء)"
+        else -> "Islamic Midnight (Isha Makruh)"
+      }
+      "hijri_asr_makruh_sunset" -> when (lang) {
+        LANG_BN -> "সূর্যাস্ত বিরতি (আসর মাকরূহ)"
+        LANG_AR -> "اصفرار الشمس (كراهة العصر)"
+        else -> "Sunset Transition (Asr Makruh)"
+      }
+      "hijri_view_prayers_btn" -> when (lang) {
+        LANG_BN -> "নামাজের সময় দেখুন"
+        LANG_AR -> "عرض مواقيت الصلاة"
+        else -> "View Prayer Times"
+      }
+      "close_button" -> when (lang) {
+        LANG_BN -> "বন্ধ করুন"
+        LANG_AR -> "إغلاق"
+        else -> "Close"
+      }
+      "customize_widget" -> when (lang) {
+        LANG_BN -> "উইজেট কাস্টমাইজ করুন"
+        LANG_AR -> "تخصيص الأداة"
+        else -> "Customize Widget"
+      }
+      "hijri_widget_customizer_title" -> when (lang) {
+        LANG_BN -> "হিজরি উইজেট কাস্টমাইজার"
+        LANG_AR -> "تخصيص أداة التاريخ الهجري"
+        else -> "Customize Hijri Widget"
+      }
+      "hijri_widget_customizer_sub" -> when (lang) {
+        LANG_BN -> "ব্যাকগ্রাউন্ড, রঙ, লেআউট ও ভাষা পরিবর্তন করুন"
+        LANG_AR -> "تعديل الخلفية واللون ونمط التخطيط واللغة"
+        else -> "Adjust background, font color, layout & language"
+      }
+      "hijri_widget_preview_label" -> when (lang) {
+        LANG_BN -> "লাইভ প্রিভিউ"
+        LANG_AR -> "معاينة مباشرة"
+        else -> "Live Preview"
+      }
+      "hijri_widget_wallpaper_toggle" -> when (lang) {
+        LANG_BN -> "ওয়ালপেপার মোড"
+        LANG_AR -> "خلفية المعاينة"
+        else -> "Wallpaper Backdrop"
+      }
+      "hijri_widget_transparent_label" -> when (lang) {
+        LANG_BN -> "স্বচ্ছ ব্যাকগ্রাউন্ড (শুধু তারিখ)"
+        LANG_AR -> "خلفية شفافة (التاريخ فقط)"
+        else -> "Transparent Background (Date Only)"
+      }
+      "hijri_widget_transparent_desc" -> when (lang) {
+        LANG_BN -> "কার্ডের ব্যাকগ্রাউন্ড সরিয়ে শুধু হিজরি ও ইংরেজি তারিখ দেখান"
+        LANG_AR -> "إزالة خلفية البطاقة وإظهار التاريخ مباشرة على الشاشة"
+        else -> "Remove card frame and keep only the clean date text"
+      }
+      "hijri_widget_font_color_label" -> when (lang) {
+        LANG_BN -> "ফন্টের রঙ নির্বাচন স্লাইডার"
+        LANG_AR -> "شريط اختيار لون الخط"
+        else -> "Font Color Slider"
+      }
+      "hijri_widget_layout_style_label" -> when (lang) {
+        LANG_BN -> "তারিখ দেখানোর ধরন (লেআউট স্টাইল)"
+        LANG_AR -> "نمط تخطيط التاريخ"
+        else -> "Date Layout Style"
+      }
+      "hijri_widget_font_style_label" -> when (lang) {
+        LANG_BN -> "ফন্টের ধরন (ফন্ট স্টাইল)"
+        LANG_AR -> "نوع الخط"
+        else -> "Font Style"
+      }
+      "hijri_widget_language_label" -> when (lang) {
+        LANG_BN -> "উইজেটের ভাষা"
+        LANG_AR -> "لغة الأداة"
+        else -> "Widget Language"
+      }
+      "hijri_widget_save_apply" -> when (lang) {
+        LANG_BN -> "সংরক্ষণ ও প্রয়োগ করুন"
+        LANG_AR -> "حفظ وتطبيق التغييرات"
+        else -> "Save & Apply Changes"
+      }
+      "hijri_widget_saved_msg" -> when (lang) {
+        LANG_BN -> "হিজরি উইজেট কাস্টমাইজেশন আপডেট হয়েছে!"
+        LANG_AR -> "تم تحديث تصميم أداة التاريخ الهجري!"
+        else -> "Hijri Date widget updated!"
+      }
+      "hijri_widget_manual_guide" -> when (lang) {
+        LANG_BN -> "হোম স্ক্রিনের ফাঁকা জায়গায় চেপে ধরে 'Hijri Date' উইজেটটি যুক্ত করুন"
+        LANG_AR -> "اضغط مطولاً على الشاشة الرئيسية لإضافة أداة 'Hijri Date'"
+        else -> "Long press on your home screen and add the 'Hijri Date' widget"
+      }
 
       // Qibla Dialog
       "qibla_compass_title" -> when (lang) { LANG_BN -> "কিবলার দিক ও কাবার কম্পাস"; LANG_AR -> "اتجاه القبلة والبوصلة"; else -> "Qibla Direction & Kaaba Compass" }
@@ -1124,9 +1291,9 @@ object AppLanguageHelper {
         else -> "Tasbeeh Counter Widget"
       }
       "setup_widget_2_desc" -> when (lang) {
-        LANG_BN -> "অ্যাপ না খুলেই হোম স্ক্রিন থেকে ১-ট্যাপে জিকির গণনা করুন, দোয়া পরিবর্তন করুন এবং রিসেট করুন।"
-        LANG_AR -> "سبّح الله مباشرة من الشاشة الرئيسية بنقرة واحدة مع إمكانية تبديل الذكر أو التصفير دون فتح التطبيق."
-        else -> "Count daily Dhikr with 1 tap, switch presets, or reset rounds directly on your home screen without opening the app."
+        LANG_BN -> "হোম স্ক্রিনে আপনার বর্তমান তাসবিহ ও জিকিরের সংখ্যা দেখুন এবং ট্যাপ করেই সরাসরি অ্যাপের তাসবিহ কাউন্টার খুলুন।"
+        LANG_AR -> "اعرض عداد التسبيح الحالي على الشاشة الرئيسية واضغط لفتح المسبحة الإلكترونية مباشرة داخل التطبيق."
+        else -> "View your current Tasbeeh count on your home screen and tap anywhere to open the in-app Tasbeeh counter."
       }
       "setup_widget_3_title" -> when (lang) {
         LANG_BN -> "কাছের মসজিদ খুঁজুন উইজেট"
@@ -1137,6 +1304,16 @@ object AppLanguageHelper {
         LANG_BN -> "ভ্রমণের সময় বা নতুন স্থানে ১-ট্যাপে গুগল ম্যাপে আপনার আশেপাশের মসজিদগুলো খুঁজে বের করুন।"
         LANG_AR -> "اعثر على أقرب المساجد إليك عبر خرائط Google بنقرة واحدة فقط أثناء السفر أو التنقل."
         else -> "1-tap instant shortcut on your home screen to locate nearby mosques around you on Google Maps."
+      }
+      "setup_widget_4_title" -> when (lang) {
+        LANG_BN -> "কাস্টমাইজযোগ্য হিজরি তারিখ উইজেট"
+        LANG_AR -> "أداة التاريخ الهجري القابلة للتخصيص"
+        else -> "Hijri Date Widget"
+      }
+      "setup_widget_4_desc" -> when (lang) {
+        LANG_BN -> "হোম স্ক্রিনে আজকের হিজরি ও ছোট ফন্টে ইংরেজি তারিখ দেখুন। উইজেট বড় করলে লেখা বড় হয়—রঙ, লেআউট, ভাষা ও স্বচ্ছ ব্যাকগ্রাউন্ড কাস্টমাইজ করুন।"
+        LANG_AR -> "اعرض التاريخ الهجري مع الميلادي بخط أصغر على شاشتك. يتغير حجم الخط تلقائياً، مع خيارات الشفافية والألوان واللغة وأنماط العرض."
+        else -> "Shows today's Hijri date with the English date in smaller text. Fonts scale dynamically with size—customize transparent mode, color, layout style & language."
       }
       "setup_qs_tile_title" -> when (lang) {
         LANG_BN -> "নোটিফিকেশন প্রায়োরিটি কুইক সেটিংস টাইল"
@@ -1222,6 +1399,253 @@ object AppLanguageHelper {
         LANG_BN -> "চোখের আরাম ও কম আলোতে ব্যাটারি সাশ্রয়ী মোড"
         LANG_AR -> "مريح للعين وموفر للطاقة في الإضاءة المنخفضة"
         else -> "Easy on the eyes in low light"
+      }
+
+      // Cloud Backup & Google Sign-In
+      "cloud_backup_title" -> when (lang) {
+        LANG_BN -> "ক্লাউড ব্যাকআপ ও সিঙ্ক"
+        LANG_AR -> "النسخ الاحتياطي والمزامنة السحابية"
+        else -> "Cloud Backup & Sync"
+      }
+      "cloud_backup_sub" -> when (lang) {
+        LANG_BN -> "নোটিফিকেশন টগল ও মসজিদের সময় সেভ করুন"
+        LANG_AR -> "حفظ التنبيهات وأوقات المسجد عبر أجهزتك"
+        else -> "Save toggles & local timings across devices"
+      }
+      "setup_cloud_title" -> when (lang) {
+        LANG_BN -> "৪. ক্লাউড ব্যাকআপ ও সিঙ্ক (ঐচ্ছিক)"
+        LANG_AR -> "٤. النسخ الاحتياطي السحابي (اختياري)"
+        else -> "4. Cloud Backup & Sync (Optional)"
+      }
+      "setup_cloud_sub" -> when (lang) {
+        LANG_BN -> "আপনার ফরজ, নফল, নিষিদ্ধ সময় ও স্থানীয় মসজিদের সময় সংরক্ষণ বা রিস্টোর করতে সাইন ইন করুন।"
+        LANG_AR -> "سجّل الدخول بحساب Google لحفظ أو استعادة تنبيهاتك وأوقات المسجد المحلي."
+        else -> "Sign in with Google to back up or restore your Fard, Nawafil, Forbidden toggles, and Local Mosque timings."
+      }
+      "setup_cloud_what_syncs" -> when (lang) {
+        LANG_BN -> "ক্লাউডে যা যা সংরক্ষিত থাকবে: ফরজ, নফল ও নিষিদ্ধ সময়ের নোটিফিকেশন টগল, আপনার মসজিদের জামাতের সময়, হিজরি তারিখ উইজেট কাস্টমাইজেশন এবং তাসবিহ জিকিরের সংখ্যা। অনলাইনে সাথে সাথে সিঙ্ক হবে।"
+        LANG_AR -> "يتم حفظ تنبيهات الفرائض والنوافل والأوقات المنهي عنها وأوقات المسجد المحلي وتخصيص أداة التاريخ الهجري وأعداد التسبيح تلقائياً مع المزامنة الفورية عند الاتصال."
+        else -> "Synced instantly: Fard, Nawafil & Forbidden toggles, Local Mosque timings, Hijri Date Widget customization, and Tasbeeh counts. Offline edits upload automatically once online."
+      }
+      "google_sign_in_btn" -> when (lang) {
+        LANG_BN -> "গুগল দিয়ে সাইন ইন করুন"
+        LANG_AR -> "المتابعة باستخدام Google"
+        else -> "Continue with Google"
+      }
+      "skip_login_btn" -> when (lang) {
+        LANG_BN -> "এখন এড়িয়ে যান (Skip)"
+        LANG_AR -> "تخطي الآن"
+        else -> "Skip for Now"
+      }
+      "signing_in" -> when (lang) {
+        LANG_BN -> "সাইন ইন হচ্ছে..."
+        LANG_AR -> "جاري تسجيل الدخول..."
+        else -> "Signing in..."
+      }
+      "sign_in_background_hint" -> when (lang) {
+        LANG_BN -> "ব্যাকগ্রাউন্ডে সাইন ইন হওয়ার সময় আপনি নিশ্চিন্তে আপনার অন্য কাজ করতে পারেন"
+        LANG_AR -> "لا تتردد في متابعة أعمالك أثناء تسجيل الدخول في الخلفية"
+        else -> "Feel free to do your works while we sign you in the background"
+      }
+      "auth_stage_google_sheet" -> when (lang) {
+        LANG_BN -> "গুগল অ্যাকাউন্ট খোলা হচ্ছে..."
+        LANG_AR -> "جاري فتح حساب Google..."
+        else -> "Opening Google sign-in..."
+      }
+      "auth_stage_connecting" -> when (lang) {
+        LANG_BN -> "অ্যাকাউন্ট সংযুক্ত হচ্ছে..."
+        LANG_AR -> "جاري ربط الحساب..."
+        else -> "Connecting account..."
+      }
+      "cancel_btn" -> when (lang) {
+        LANG_BN -> "বাতিল"
+        LANG_AR -> "إلغاء"
+        else -> "Cancel"
+      }
+      "cloud_signed_in_msg" -> when (lang) {
+        LANG_BN -> "গুগল অ্যাকাউন্টে সফলভাবে সাইন ইন সম্পন্ন হয়েছে!"
+        LANG_AR -> "تم تسجيل الدخول بحساب Google بنجاح!"
+        else -> "Signed in with Google!"
+      }
+      "syncing_cloud" -> when (lang) {
+        LANG_BN -> "ক্লাউডের সাথে সিঙ্ক হচ্ছে..."
+        LANG_AR -> "جاري المزامنة مع السحابة..."
+        else -> "Syncing with cloud..."
+      }
+      "cloud_status_synced" -> when (lang) {
+        LANG_BN -> "ক্লাউড ব্যাকআপ আপ-টু-ডেট রয়েছে"
+        LANG_AR -> "النسخ الاحتياطي محدث"
+        else -> "Cloud backup is up to date"
+      }
+      "cloud_status_pending" -> when (lang) {
+        LANG_BN -> "অফলাইন পরিবর্তন জমা আছে — অনলাইনে আসলেই আপলোড হবে"
+        LANG_AR -> "تغييرات غير متصلة بانتظار الرفع فور توفر الإنترنت"
+        else -> "Offline changes pending — will upload immediately when online"
+      }
+      "cloud_status_queued_data_saver" -> when (lang) {
+        LANG_BN -> "ডাটা সেভারে কিউয়ে জমা আছে — ওয়াইফাই পেলে আপলোড হবে"
+        LANG_AR -> "في الانتظار (موفر البيانات) — ستُرفع عبر الواي فاي"
+        else -> "Queued by Data Saver — will upload on Wi-Fi"
+      }
+      "cloud_status_paused_data_saver" -> when (lang) {
+        LANG_BN -> "ডাটা সেভারের কারণে মোবাইল ডাটা/হটস্পটে বিরতি"
+        LANG_AR -> "متوقف مؤقتاً بسبب موفر البيانات"
+        else -> "Paused by Data Saver on Mobile Data/Hotspot"
+      }
+      "cloud_backup_now" -> when (lang) {
+        LANG_BN -> "বর্তমান সেটিংস আপলোড করুন"
+        LANG_AR -> "رفع الإعدادات الحالية"
+        else -> "Upload Current Settings"
+      }
+      "cloud_restore_now" -> when (lang) {
+        LANG_BN -> "ক্লাউড থেকে রিস্টোর করুন"
+        LANG_AR -> "استعادة من السحابة"
+        else -> "Restore Cloud Backup"
+      }
+      "cloud_sign_out" -> when (lang) {
+        LANG_BN -> "সাইন আউট"
+        LANG_AR -> "تسجيل الخروج"
+        else -> "Sign Out"
+      }
+      "cloud_conflict_title" -> when (lang) {
+        LANG_BN -> "ক্লাউড ব্যাকআপ পাওয়া গেছে"
+        LANG_AR -> "تم العثور على نسخة احتياطية"
+        else -> "Existing Cloud Backup Found"
+      }
+      "cloud_conflict_desc" -> when (lang) {
+        LANG_BN -> "এই ডিভাইসে ইতিমধ্যে আপনার সেট করা সময়/টগল রয়েছে এবং আপনার অ্যাকাউন্টেও একটি ব্যাকআপ আছে। কোনটি রাখতে চান?"
+        LANG_AR -> "لديك إعدادات مخصصة على هذا الجهاز ونسخة احتياطية في السحابة. اختر أيهما تريد الاحتفاظ به:"
+        else -> "You have custom settings on this device and an existing backup in the cloud. Which would you like to keep?"
+      }
+      "cloud_conflict_device_label" -> when (lang) {
+        LANG_BN -> "বর্তমান ডিভাইস"
+        LANG_AR -> "إعدادات الجهاز"
+        else -> "Current Device"
+      }
+      "cloud_conflict_cloud_label" -> when (lang) {
+        LANG_BN -> "সর্বশেষ ক্লাউড ব্যাকআপ"
+        LANG_AR -> "النسخة السحابية"
+        else -> "Latest Cloud Backup"
+      }
+      "cloud_restored_msg" -> when (lang) {
+        LANG_BN -> "ক্লাউড ব্যাকআপ থেকে সেটিংস রিস্টোর করা হয়েছে!"
+        LANG_AR -> "تمت استعادة الإعدادات من السحابة!"
+        else -> "Settings restored from cloud backup!"
+      }
+      "cloud_uploaded_msg" -> when (lang) {
+        LANG_BN -> "ক্লাউডে ব্যাকআপ সম্পন্ন হয়েছে!"
+        LANG_AR -> "تم حفظ النسخة الاحتياطية في السحابة!"
+        else -> "Settings backed up to cloud!"
+      }
+      "cloud_requires_internet" -> when (lang) {
+        LANG_BN -> "সাইন ইন বা রিস্টোর করতে ইন্টারনেট সংযোগ চালু করুন।"
+        LANG_AR -> "يرجى الاتصال بالإنترنت للمتابعة."
+        else -> "Internet connection required to sign in or fetch cloud backup."
+      }
+      "setup_step_5_title" -> when (lang) {
+        LANG_BN -> "৫. হোম স্ক্রিন উইজেট ও কুইক সেটিংস টাইল"
+        LANG_AR -> "٥. أدوات الشاشة الرئيسية ولوحة الإعدادات السريعة"
+        else -> "5. Widgets & Quick Settings Tile"
+      }
+      "cloud_fard_label" -> when (lang) {
+        LANG_BN -> "ফরজ"
+        LANG_AR -> "الفرائض"
+        else -> "Fard"
+      }
+      "cloud_nawafil_label" -> when (lang) {
+        LANG_BN -> "নফল"
+        LANG_AR -> "النوافل"
+        else -> "Nawafil"
+      }
+      "cloud_forbidden_label" -> when (lang) {
+        LANG_BN -> "নিষিদ্ধ সময়"
+        LANG_AR -> "المنهي عنها"
+        else -> "Forbidden"
+      }
+      "cloud_local_timings_label" -> when (lang) {
+        LANG_BN -> "মসজিদের সময়"
+        LANG_AR -> "أوقات المسجد"
+        else -> "Local times"
+      }
+      "cloud_dhikr_label" -> when (lang) {
+        LANG_BN -> "জিকির"
+        LANG_AR -> "الذكر"
+        else -> "Dhikr"
+      }
+      "cloud_total_short" -> when (lang) {
+        LANG_BN -> "মোট"
+        LANG_AR -> "الإجمالي"
+        else -> "Total"
+      }
+      "cloud_rounds_short" -> when (lang) {
+        LANG_BN -> "রাউন্ড"
+        LANG_AR -> "جولة"
+        else -> "R"
+      }
+      "cloud_device_name_label" -> when (lang) {
+        LANG_BN -> "ডিভাইস"
+        LANG_AR -> "الجهاز"
+        else -> "Device"
+      }
+      "cloud_previous_device_fallback" -> when (lang) {
+        LANG_BN -> "আগের ডিভাইস"
+        LANG_AR -> "الجهاز السابق"
+        else -> "Previous Device"
+      }
+      "widget_sideways_edge_label" -> when (lang) {
+        LANG_BN -> "স্ক্রিনের পাশ (Sideways Edge)"
+        LANG_AR -> "حافة الشاشة (الوضع الجانبي)"
+        else -> "Screen Side (Sideways Edge)"
+      }
+      "widget_sideways_left_edge" -> when (lang) {
+        LANG_BN -> "বাম পাশ (Left)"
+        LANG_AR -> "الجهة اليسرى"
+        else -> "Left Side"
+      }
+      "widget_sideways_right_edge" -> when (lang) {
+        LANG_BN -> "ডান পাশ (Right)"
+        LANG_AR -> "الجهة اليمنى"
+        else -> "Right Side"
+      }
+      "hijri_widget_text_align_label" -> when (lang) {
+        LANG_BN -> "টেক্সট অ্যালাইনমেন্ট"
+        LANG_AR -> "محاذاة النص"
+        else -> "Text Alignment"
+      }
+      "hijri_widget_line_spacing_label" -> when (lang) {
+        LANG_BN -> "লাইন স্পেসিং"
+        LANG_AR -> "تباعد الأسطر"
+        else -> "Line Spacing"
+      }
+      "hijri_widget_letter_spacing_label" -> when (lang) {
+        LANG_BN -> "অক্ষরের দূরত্ব (লেটার স্পেসিং)"
+        LANG_AR -> "تباعد الأحرف"
+        else -> "Letter Spacing"
+      }
+      "hijri_widget_spacing_reset" -> when (lang) {
+        LANG_BN -> "রিসেট"
+        LANG_AR -> "إعادة"
+        else -> "Reset"
+      }
+      "battery_opt_needed_title" -> when (lang) {
+        LANG_BN -> "নির্বিঘ্ন নোটিফিকেশনের জন্য ব্যাটারি অনুমতি"
+        LANG_AR -> "تجنب تفويت إشعارات الصلاة"
+        else -> "Prevent Missed Alerts on Pixel / Android"
+      }
+      "battery_opt_needed_desc" -> when (lang) {
+        LANG_BN -> "পিক্সেল বা অ্যান্ড্রয়েড ডোজ মোডে নামাজের অ্যালার্ট মিস হওয়া ঠেকাতে: App info > App battery usage > Allow background usage (ট্যাপ করুন) > Unrestricted নির্বাচন করুন।"
+        LANG_AR -> "لمنع تفويت تنبيهات الصلاة على هواتف Pixel وأندرويد: افتح معلومات التطبيق > استخدام بطارية التطبيق > السماح بالاستخدام في الخلفية > غير مقيد (Unrestricted)."
+        else -> "To prevent missed alerts during Pixel Doze: tap Open Battery Settings -> App battery usage -> tap 'Allow background usage' text -> select Unrestricted."
+      }
+      "battery_opt_allow_btn" -> when (lang) {
+        LANG_BN -> "ব্যাটারি সেটিংস খুলুন"
+        LANG_AR -> "فتح إعدادات البطارية"
+        else -> "Open Battery Settings"
+      }
+      "dismiss" -> when (lang) {
+        LANG_BN -> "বন্ধ করুন"
+        LANG_AR -> "إغلاق"
+        else -> "Dismiss"
       }
 
       else -> key

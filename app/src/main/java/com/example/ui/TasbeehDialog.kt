@@ -95,9 +95,18 @@ import com.example.util.TasbeehPreferences
 @Composable
 fun TasbeehDialog(
   appLanguage: String,
+  onCountsChangedOnDismiss: () -> Unit = {},
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
+
+  val initialCounts = remember {
+    Triple(
+      TasbeehPreferences.getCount(context),
+      TasbeehPreferences.getTotalCount(context),
+      TasbeehPreferences.getRoundCount(context)
+    )
+  }
 
   var count by remember { mutableStateOf(TasbeehPreferences.getCount(context)) }
   var totalCount by remember { mutableStateOf(TasbeehPreferences.getTotalCount(context)) }
@@ -109,6 +118,13 @@ fun TasbeehDialog(
 
   var showDhikrPicker by remember { mutableStateOf(false) }
   var showResetConfirmDialog by remember { mutableStateOf(false) }
+
+  val handleDismiss = {
+    if (Triple(count, totalCount, roundCount) != initialCounts) {
+      onCountsChangedOnDismiss()
+    }
+    onDismiss()
+  }
 
   val playClickSound = remember {
     {
@@ -125,7 +141,7 @@ fun TasbeehDialog(
   val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
   Dialog(
-    onDismissRequest = onDismiss,
+    onDismissRequest = handleDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false)
   ) {
     Surface(
@@ -552,8 +568,10 @@ fun TasbeehDialog(
             }
 
             IconButton(
-              onClick = onDismiss,
-              modifier = Modifier.size(34.dp)
+              onClick = handleDismiss,
+              modifier = Modifier
+                .size(34.dp)
+                .testTag("tasbeeh_close_button")
             ) {
               Icon(
                 imageVector = Icons.Default.Close,

@@ -13,8 +13,10 @@ data class CityLocation(
   val displayName: String get() = "$name, $country"
 
   companion object {
-    val PRESET_CITIES = PresetCities.ALL_CITIES
+    val PRESET_CITIES: List<CityLocation>
+      get() = PresetCities.ALL_CITIES
 
-    val DEFAULT_CITY = PRESET_CITIES[0] // Makkah
+    val DEFAULT_CITY: CityLocation
+      get() = PresetCities.ALL_CITIES[0] // Makkah
   }
 }

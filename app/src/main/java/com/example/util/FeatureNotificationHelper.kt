@@ -80,6 +80,17 @@ object FeatureNotificationHelper {
       featureKey = "HIJRI"
     ),
     FeatureTip(
+      id = "hijri_date_prayer_times",
+      iconEmoji = "📅",
+      titleEn = "📅 Any Date Prayer Times (Offline)",
+      titleBn = "📅 ক্যালেন্ডারের যেকোনো দিনের নামাজের সময়",
+      titleAr = "📅 مواقيت الصلاة لأي يوم (بدون إنترنت)",
+      bodyEn = "Tap any date in the Hijri Calendar to instantly preview that day's Fard, Nawafil, and Makruh prayer times—works offline with zero extra storage used!",
+      bodyBn = "হিজরি ক্যালেন্ডারের যেকোনো তারিখে ট্যাপ করে সেই দিনের ফরজ, নফল ও মাকরূহ নামাজের সময় দেখুন—সম্পূর্ণ অফলাইনে এবং কোনো স্টোরেজ খরচ ছাড়াই!",
+      bodyAr = "انقر على أي تاريخ في التقويم الهجري لعرض مواقيت الفرائض والنوافل وأوقات الكراهة لذلك اليوم فوراً بدون إنترنت وبدون استهلاك مساحة تخزين!",
+      featureKey = "HIJRI_PRAYER_LOOKUP"
+    ),
+    FeatureTip(
       id = "important_prayers",
       iconEmoji = "✨",
       titleEn = "✨ Special Prayers & Forbidden Times",
@@ -157,6 +168,17 @@ object FeatureNotificationHelper {
       featureKey = "DATA_SAVER"
     ),
     FeatureTip(
+      id = "cloud_sync",
+      iconEmoji = "☁️",
+      titleEn = "☁️ Cloud Backup & Sync Across Devices",
+      titleBn = "☁️ ক্লাউড ব্যাকআপ ও ডিভাইস সিঙ্ক",
+      titleAr = "☁️ النسخ الاحتياطي السحابي والمزامنة",
+      bodyEn = "Sign in to automatically back up your prayer alert toggles and local mosque timings to the cloud so you never lose your setup.",
+      bodyBn = "আপনার নামাজের অ্যালার্ট ও স্থানীয় মসজিদের জামাতের সময় ক্লাউডে নিরাপদে সংরক্ষণ করতে সাইন ইন করুন, যেন ফোন বদলালেও সেটিংস হারিয়ে না যায়।",
+      bodyAr = "سجّل الدخول لحفظ إعدادات تنبيهات الصلاة ومواقيت المسجد المحلي في السحابة تلقائياً واستعادتها على أي جهاز.",
+      featureKey = "CLOUD_SYNC"
+    ),
+    FeatureTip(
       id = "support_my_works",
       iconEmoji = "❤️",
       titleEn = "❤️ Support This Project",
@@ -168,6 +190,32 @@ object FeatureNotificationHelper {
       featureKey = "SUPPORT_WORKS"
     )
   )
+
+  /**
+   * Returns true if the given feature tip is eligible to be sent as a notification.
+   * The Cloud Sync notification is strictly restricted to users who have NOT signed in yet.
+   */
+  fun isTipEligibleForNotification(tip: FeatureTip): Boolean {
+    if (tip.featureKey == "CLOUD_SYNC") {
+      return try {
+        com.example.cloud.GoogleAuthManager.getCurrentUser() == null
+      } catch (_: Exception) {
+        true
+      }
+    }
+    return true
+  }
+
+  private fun findNextEligibleIndex(startIndex: Int): Int {
+    val total = FEATURES.size
+    for (offset in 0 until total) {
+      val idx = ((startIndex + offset) % total + total) % total
+      if (isTipEligibleForNotification(FEATURES[idx])) {
+        return idx
+      }
+    }
+    return (startIndex % total + total) % total
+  }
 
   fun createNotificationChannel(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -264,6 +312,33 @@ object FeatureNotificationHelper {
       Log.w(TAG, "Could not check proximity to prayer times: ${e.message}")
     }
 
+    // 3. Also avoid colliding with enabled Local Mosque Prayer reminder/congregation windows
+    try {
+      for (prayerName in LocalPrayerManager.SUPPORTED_PRAYERS) {
+        if (!LocalPrayerManager.isReminderEnabled(context, prayerName)) continue
+        val hhmm = LocalPrayerManager.getLocalTimeHHmm(context, prayerName) ?: continue
+        val parts = hhmm.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: continue
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: continue
+        val minsBefore = LocalPrayerManager.getReminderMinutesBefore(prayerName)
+        val jamatCal = Calendar.getInstance().apply {
+          timeInMillis = now
+          set(Calendar.HOUR_OF_DAY, h)
+          set(Calendar.MINUTE, m)
+          set(Calendar.SECOND, 0)
+          set(Calendar.MILLISECOND, 0)
+        }
+        val jamatMillis = jamatCal.timeInMillis
+        val reminderMillis = jamatMillis - minsBefore * 60 * 1000L
+        if (kotlin.math.abs(now - jamatMillis) <= bufferMillis || kotlin.math.abs(now - reminderMillis) <= bufferMillis) {
+          Log.d(TAG, "Current time is within $bufferMinutes mins of local mosque prayer ($prayerName); deferring feature tip.")
+          return true
+        }
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "Could not check proximity to local mosque times: ${e.message}")
+    }
+
     return false
   }
 
@@ -304,12 +379,13 @@ object FeatureNotificationHelper {
       return false
     }
 
-    val currentIndex = prefs.getInt(KEY_CURRENT_INDEX, 0) % FEATURES.size
-    showFeatureNotification(context, currentIndex)
+    val rawIndex = prefs.getInt(KEY_CURRENT_INDEX, 0) % FEATURES.size
+    val eligibleIndex = findNextEligibleIndex(rawIndex)
+    showFeatureNotification(context, eligibleIndex)
 
     prefs.edit()
       .putString(KEY_LAST_SENT_DATE, todayStr)
-      .putInt(KEY_CURRENT_INDEX, (currentIndex + 1) % FEATURES.size)
+      .putInt(KEY_CURRENT_INDEX, (eligibleIndex + 1) % FEATURES.size)
       .apply()
 
     return true
@@ -321,6 +397,10 @@ object FeatureNotificationHelper {
   fun showFeatureNotification(context: Context, index: Int, forceShow: Boolean = false) {
     val safeIndex = (index % FEATURES.size + FEATURES.size) % FEATURES.size
     val tip = FEATURES[safeIndex]
+    if (!isTipEligibleForNotification(tip)) {
+      Log.d(TAG, "Skipping feature tip '${tip.id}' because user is already signed in.")
+      return
+    }
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
     createNotificationChannel(context)
@@ -344,9 +424,10 @@ object FeatureNotificationHelper {
     }
 
     val intent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("SOURCE", "FEATURE_TIP")
       putExtra("FEATURE_KEY", tip.featureKey)
+      FeatureLaunchIntentHelper.attachNotificationEventId(this)
     }
 
     val pendingIntent = PendingIntent.getActivity(
@@ -375,7 +456,7 @@ object FeatureNotificationHelper {
       .build()
 
     try {
-      NotificationManagerCompat.from(context).cancel(com.example.alarm.PrayerNotificationHelper.FORBIDDEN_NOTIFICATION_ID)
+      com.example.alarm.PrayerNotificationHelper.clearPreviousNotifications(context, NOTIFICATION_ID)
       NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
       Log.d(TAG, "Posted feature notification: $title")
     } catch (_: SecurityException) {
@@ -388,15 +469,16 @@ object FeatureNotificationHelper {
    */
   fun sendNextFeatureTipNow(context: Context): FeatureTip {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val currentIndex = prefs.getInt(KEY_CURRENT_INDEX, 0) % FEATURES.size
-    val tip = FEATURES[currentIndex]
+    val rawIndex = prefs.getInt(KEY_CURRENT_INDEX, 0) % FEATURES.size
+    val eligibleIndex = findNextEligibleIndex(rawIndex)
+    val tip = FEATURES[eligibleIndex]
 
-    showFeatureNotification(context, currentIndex, forceShow = true)
+    showFeatureNotification(context, eligibleIndex, forceShow = true)
 
     val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     prefs.edit()
       .putString(KEY_LAST_SENT_DATE, todayStr)
-      .putInt(KEY_CURRENT_INDEX, (currentIndex + 1) % FEATURES.size)
+      .putInt(KEY_CURRENT_INDEX, (eligibleIndex + 1) % FEATURES.size)
       .apply()
 
     return tip

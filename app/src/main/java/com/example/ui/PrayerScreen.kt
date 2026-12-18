@@ -10,7 +10,9 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import com.example.alarm.PrayerNotificationHelper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -35,14 +37,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,6 +71,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BatterySaver
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Brightness4
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -77,6 +82,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Explore
@@ -104,6 +111,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Brightness5
 import androidx.compose.material.icons.outlined.Brightness6
@@ -249,6 +257,7 @@ fun PrayerScreen(
   var showFeatureTipsDialog by remember { mutableStateOf(false) }
   var showMosqueFinderDialog by remember { mutableStateOf(false) }
   var showLocalPrayerDialog by remember { mutableStateOf(false) }
+  var showCloudSyncDialog by remember { mutableStateOf(false) }
 
   androidx.compose.runtime.LaunchedEffect(uiState.showTasbeehDialog) {
     if (uiState.showTasbeehDialog) {
@@ -313,6 +322,13 @@ fun PrayerScreen(
     }
   }
 
+  androidx.compose.runtime.LaunchedEffect(uiState.showCloudSyncDialog) {
+    if (uiState.showCloudSyncDialog) {
+      showCloudSyncDialog = true
+      viewModel.closeCloudSync()
+    }
+  }
+
   androidx.compose.runtime.LaunchedEffect(uiState.showBugReportDialog) {
     if (uiState.showBugReportDialog) {
       viewModel.closeBugReport()
@@ -350,12 +366,21 @@ fun PrayerScreen(
     }
   }
 
-  // Check Notification Permission (Android 13+ runtime + OS notification toggle) & Exact Alarm permission
+  // Check Notification Permission (Android 13+ runtime + OS notification toggle + active channel), Exact Alarm, and Battery Unrestricted
   var hasNotificationPermission by remember {
     mutableStateOf(isNotificationsFullyEnabled(context))
   }
   var hasExactAlarmPermission by remember {
     mutableStateOf(isExactAlarmAllowed(context))
+  }
+  var isBatteryUnrestricted by remember {
+    mutableStateOf(isIgnoringBatteryOptimizations(context))
+  }
+  var isAppStandbyThrottled by remember {
+    mutableStateOf(isAppStandbyBucketThrottled(context))
+  }
+  var isBatteryBannerDismissed by remember {
+    mutableStateOf(isBatteryBannerDismissedCurrently(context))
   }
   var hasAttemptedNotificationPrompt by rememberSaveable { mutableStateOf(false) }
 
@@ -371,7 +396,15 @@ fun PrayerScreen(
 
   fun openAppNotificationSettings() {
     try {
-      val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+        !PrayerNotificationHelper.isActiveChannelEnabled(context)
+      ) {
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+          putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+          putExtra(Settings.EXTRA_CHANNEL_ID, PrayerNotificationHelper.getActiveChannelId(context))
+        }
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
           putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         }
@@ -400,7 +433,8 @@ fun PrayerScreen(
         context,
         Manifest.permission.POST_NOTIFICATIONS
       ) == PackageManager.PERMISSION_GRANTED
-      if (postGranted && !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+      if (postGranted && (!NotificationManagerCompat.from(context).areNotificationsEnabled() ||
+          !PrayerNotificationHelper.isActiveChannelEnabled(context))) {
         openAppNotificationSettings()
       } else if (!postGranted) {
         val activity = context.findActivity()
@@ -416,7 +450,8 @@ fun PrayerScreen(
         hasNotificationPermission = true
         viewModel.rescheduleAlarms()
       }
-    } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+    } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled() ||
+      !PrayerNotificationHelper.isActiveChannelEnabled(context)) {
       openAppNotificationSettings()
     } else {
       hasNotificationPermission = true
@@ -438,6 +473,27 @@ fun PrayerScreen(
           context.startActivity(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
               data = Uri.parse("package:${context.packageName}")
+              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+          )
+        } catch (_: Exception) {}
+      }
+    }
+  }
+
+  fun openBatteryOptimizationSettings() {
+    try {
+      context.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+          data = Uri.parse("package:${context.packageName}")
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      )
+    } catch (_: Exception) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        try {
+          context.startActivity(
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
           )
@@ -482,13 +538,18 @@ fun PrayerScreen(
       if (event == Lifecycle.Event.ON_RESUME) {
         val prevNotif = hasNotificationPermission
         val prevExact = hasExactAlarmPermission
+        val prevBattery = isBatteryUnrestricted
         val nowNotif = isNotificationsFullyEnabled(context)
         val nowExact = isExactAlarmAllowed(context)
+        val nowBattery = isIgnoringBatteryOptimizations(context)
         hasNotificationPermission = nowNotif
         hasExactAlarmPermission = nowExact
+        isBatteryUnrestricted = nowBattery
+        isAppStandbyThrottled = isAppStandbyBucketThrottled(context)
+        isBatteryBannerDismissed = isBatteryBannerDismissedCurrently(context)
         hasLocationPermission = checkLocationPermission()
         viewModel.refreshNotificationPriority()
-        if ((!prevNotif && nowNotif) || (!prevExact && nowExact)) {
+        if ((!prevNotif && nowNotif) || (!prevExact && nowExact) || (!prevBattery && nowBattery)) {
           viewModel.rescheduleAlarms()
         }
       }
@@ -503,6 +564,7 @@ fun PrayerScreen(
   LaunchedEffect(uiState.testMessage) {
     uiState.testMessage?.let { message ->
       snackbarHostState.showSnackbar(message)
+      viewModel.clearTestMessage()
     }
   }
 
@@ -563,6 +625,24 @@ fun PrayerScreen(
           combinedPermissionsLauncher.launch(needed.toTypedArray())
         }
       },
+      onSignInWithGoogle = {
+        context.findActivity()?.let { viewModel.signInWithGoogle(it, fromSetup = true) }
+      },
+      onCancelSignIn = {
+        viewModel.cancelGoogleSignIn()
+      },
+      onSignOutCloud = {
+        viewModel.signOutCloud()
+      },
+      onResolveConflictUseCloud = {
+        viewModel.resolveCloudConflictUseCloud()
+      },
+      onResolveConflictUseLocal = {
+        viewModel.resolveCloudConflictUseLocal()
+      },
+      onDismissConflict = {
+        viewModel.dismissCloudConflict()
+      },
       onCompleteSetup = {
         viewModel.completeFirstLaunchSetup()
       }
@@ -596,6 +676,11 @@ fun PrayerScreen(
       ) {
         PrayerSideMenuContent(
           uiState = uiState,
+          onOpenCloudSync = {
+            coroutineScope.launch { drawerState.close() }
+            viewModel.clearCloudSyncError()
+            showCloudSyncDialog = true
+          },
           onOpenSettings = {
             coroutineScope.launch { drawerState.close() }
             viewModel.openSettings()
@@ -857,7 +942,52 @@ fun PrayerScreen(
               )
             }
 
-            Spacer(modifier = Modifier.width(if (isLandscape) 16.dp else 8.dp))
+            // Account / Cloud Backup button beside compass
+            IconButton(
+              onClick = { showCloudSyncDialog = true },
+              modifier = Modifier
+                .size(48.dp)
+                .testTag("top_bar_account_button")
+            ) {
+              val cloudState = uiState.cloudSync
+              when {
+                cloudState.isAuthBusy || cloudState.isSyncBusy -> {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                  )
+                }
+                cloudState.isSignedIn -> {
+                  Box(contentAlignment = Alignment.TopEnd) {
+                    Icon(
+                      imageVector = Icons.Default.AccountCircle,
+                      contentDescription = AppLanguageHelper.getString("cloud_backup_title", uiState.appLanguage),
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(22.dp)
+                    )
+                    if (cloudState.hasPendingOfflineChanges) {
+                      Box(
+                        modifier = Modifier
+                          .size(7.dp)
+                          .clip(CircleShape)
+                          .background(MaterialTheme.colorScheme.tertiary)
+                      )
+                    }
+                  }
+                }
+                else -> {
+                  Icon(
+                    imageVector = Icons.Outlined.AccountCircle,
+                    contentDescription = AppLanguageHelper.getString("cloud_backup_title", uiState.appLanguage),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                  )
+                }
+              }
+            }
+
+            Spacer(modifier = Modifier.width(if (isLandscape) 12.dp else 4.dp))
           }
         )
       }
@@ -906,6 +1036,9 @@ fun PrayerScreen(
                     hasLocationPermission = hasLocationPermission,
                     hasNotificationPermission = hasNotificationPermission,
                     hasExactAlarmPermission = hasExactAlarmPermission,
+                    isBatteryUnrestricted = isBatteryUnrestricted,
+                    isAppStandbyThrottled = isAppStandbyThrottled,
+                    isBatteryBannerDismissed = isBatteryBannerDismissed,
                     onGrantLocation = {
                       locationPermissionLauncher.launch(
                         arrayOf(
@@ -919,6 +1052,16 @@ fun PrayerScreen(
                     },
                     onGrantExactAlarm = {
                       openExactAlarmSettings()
+                    },
+                    onOpenBatterySettings = {
+                      openBatteryOptimizationSettings()
+                    },
+                    onDismissBatteryBanner = {
+                      isBatteryBannerDismissed = true
+                      context.getSharedPreferences("prayer_settings_prefs", Context.MODE_PRIVATE)
+                        .edit()
+                        .putLong("key_battery_opt_banner_dismissed_at", System.currentTimeMillis())
+                        .apply()
                     },
                     onOpenUpdateDialog = { viewModel.openUpdateDialog() },
                     onDownloadApk = { url, name ->
@@ -948,7 +1091,7 @@ fun PrayerScreen(
                     .fillMaxHeight()
                     .testTag("landscape_right_pane"),
                   contentPadding = PaddingValues(vertical = 12.dp),
-                  verticalArrangement = Arrangement.spacedBy(14.dp)
+                  verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                   prayerObligatorySection(
                     uiState = uiState,
@@ -962,9 +1105,13 @@ fun PrayerScreen(
                   )
                   prayerForbiddenSection(
                     uiState = uiState,
-                    onToggleForbidden = onToggleForbidden
+                    onToggleForbidden = onToggleForbidden,
+                    topGap = 6.dp
                   )
-                  prayerBatterySection(uiState = uiState)
+                  prayerBatterySection(
+                    uiState = uiState,
+                    topGap = 6.dp
+                  )
                   prayerTestingSection(
                     uiState = uiState,
                     onTriggerTestNotification = { viewModel.triggerImmediateTestNotification() },
@@ -974,6 +1121,7 @@ fun PrayerScreen(
                   prayerFooterSection(
                     uiState = uiState,
                     onCheckUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                    onReportBug = { viewModel.openBugReport() },
                     onSupportWorks = {
                       try {
                         uriHandler.openUri("https://www.supportkori.com/thequransite")
@@ -998,13 +1146,16 @@ fun PrayerScreen(
                   .widthIn(max = 640.dp)
                   .padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
               ) {
                 prayerStatusBannersSection(
                   uiState = uiState,
                   hasLocationPermission = hasLocationPermission,
                   hasNotificationPermission = hasNotificationPermission,
                   hasExactAlarmPermission = hasExactAlarmPermission,
+                  isBatteryUnrestricted = isBatteryUnrestricted,
+                  isAppStandbyThrottled = isAppStandbyThrottled,
+                  isBatteryBannerDismissed = isBatteryBannerDismissed,
                   onGrantLocation = {
                     locationPermissionLauncher.launch(
                       arrayOf(
@@ -1018,6 +1169,16 @@ fun PrayerScreen(
                   },
                   onGrantExactAlarm = {
                     openExactAlarmSettings()
+                  },
+                  onOpenBatterySettings = {
+                    openBatteryOptimizationSettings()
+                  },
+                  onDismissBatteryBanner = {
+                    isBatteryBannerDismissed = true
+                    context.getSharedPreferences("prayer_settings_prefs", Context.MODE_PRIVATE)
+                      .edit()
+                      .putLong("key_battery_opt_banner_dismissed_at", System.currentTimeMillis())
+                      .apply()
                   },
                   onOpenUpdateDialog = { viewModel.openUpdateDialog() },
                   onDownloadApk = { url, name ->
@@ -1039,9 +1200,13 @@ fun PrayerScreen(
                 prayerRamadanSection(
                   uiState = uiState,
                   onToggleSuhoor = { viewModel.toggleSuhoorNotification(it) },
-                  onToggleIftar = { viewModel.toggleIftarNotification(it) }
+                  onToggleIftar = { viewModel.toggleIftarNotification(it) },
+                  topGap = 6.dp
                 )
-                prayerSolarTimesSection(uiState = uiState)
+                prayerSolarTimesSection(
+                  uiState = uiState,
+                  topGap = 6.dp
+                )
                 prayerVoluntarySection(
                   uiState = uiState,
                   onTogglePrayer = onTogglePrayer,
@@ -1049,9 +1214,13 @@ fun PrayerScreen(
                 )
                 prayerForbiddenSection(
                   uiState = uiState,
-                  onToggleForbidden = onToggleForbidden
+                  onToggleForbidden = onToggleForbidden,
+                  topGap = 6.dp
                 )
-                prayerBatterySection(uiState = uiState)
+                prayerBatterySection(
+                  uiState = uiState,
+                  topGap = 6.dp
+                )
                 prayerTestingSection(
                   uiState = uiState,
                   onTriggerTestNotification = { viewModel.triggerImmediateTestNotification() },
@@ -1061,6 +1230,7 @@ fun PrayerScreen(
                 prayerFooterSection(
                   uiState = uiState,
                   onCheckUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                  onReportBug = { viewModel.openBugReport() },
                   onSupportWorks = {
                     try {
                       uriHandler.openUri("https://www.supportkori.com/thequransite")
@@ -1115,6 +1285,9 @@ fun PrayerScreen(
   if (showTasbeehDialog) {
     TasbeehDialog(
       appLanguage = uiState.appLanguage,
+      onCountsChangedOnDismiss = {
+        viewModel.notifyExternalPreferenceChanged()
+      },
       onDismiss = {
         showTasbeehDialog = false
         viewModel.closeTasbeeh()
@@ -1166,6 +1339,9 @@ fun PrayerScreen(
       onAdjustmentChanged = {
         viewModel.refreshHijriAdjustment()
       },
+      onWidgetConfigSaved = {
+        viewModel.notifyExternalPreferenceChanged()
+      },
       onDismiss = {
         showHijriCalendarDialog = false
         viewModel.refreshHijriAdjustment()
@@ -1212,13 +1388,15 @@ fun PrayerScreen(
         showFeatureTipsDialog = false
         when (featureKey) {
           "QIBLA" -> showQiblaCompass = true
-          "HIJRI" -> showHijriCalendarDialog = true
+          "HIJRI", "HIJRI_PRAYER_LOOKUP" -> showHijriCalendarDialog = true
           "IMPORTANT_PRAYERS" -> showImportantPrayersDialog = true
           "TASBEEH" -> showTasbeehDialog = true
           "CUSTOM_SOUND" -> showCustomAlertSoundDialog = true
           "LANGUAGES" -> showLanguageDialog = true
           "LOCAL_PRAYERS" -> showLocalPrayerDialog = true
           "DATA_SAVER" -> viewModel.openSettings()
+          "NOTIFICATION_PRIORITY" -> viewModel.openSettings()
+          "CLOUD_SYNC" -> showCloudSyncDialog = true
           "BUG_REPORT" -> {
             try {
               val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://forms.gle/kCME696PmqznV4LY8")).apply {
@@ -1283,6 +1461,68 @@ fun PrayerScreen(
       onDismiss = { viewModel.dismissUpdateDialog() }
     )
   }
+
+  // Cloud Sync & Google Account Dialog (opened from Side Menu)
+  if (showCloudSyncDialog) {
+    val localSummary = remember(
+      uiState.prayers,
+      uiState.voluntaryPrayers,
+      uiState.forbiddenTimes,
+      showCloudSyncDialog,
+      showTasbeehDialog,
+      showHijriCalendarDialog,
+      uiState.cloudSync.lastCloudSyncMillis,
+      uiState.cloudSync.hasPendingOfflineChanges
+    ) {
+      com.example.cloud.CloudPreferencesRepository(context).buildCurrentLocalSummary()
+    }
+    CloudSyncAccountDialog(
+      appLanguage = uiState.appLanguage,
+      cloudSync = uiState.cloudSync,
+      localSummary = localSummary,
+      isOnline = uiState.isOnline,
+      isDataSaverBlocked = uiState.isDataSaverBlocked,
+      onSignInWithGoogle = {
+        context.findActivity()?.let { viewModel.signInWithGoogle(it, fromSetup = false) }
+      },
+      onCancelSignIn = {
+        viewModel.cancelGoogleSignIn()
+      },
+      onUploadNow = {
+        viewModel.uploadCloudBackupNow()
+      },
+      onRestoreNow = {
+        viewModel.restoreCloudBackupNow()
+      },
+      onSignOut = {
+        viewModel.signOutCloud()
+      },
+      onDismiss = {
+        viewModel.clearCloudSyncError()
+        showCloudSyncDialog = false
+      }
+    )
+  }
+
+  // Conflict Resolution Dialog (when local settings already exist & cloud backup exists on sign-in)
+  val cloudConflict = uiState.cloudSync.conflictData
+  if (cloudConflict != null) {
+    CloudBackupConflictDialog(
+      appLanguage = uiState.appLanguage,
+      conflictData = cloudConflict,
+      isBusy = uiState.cloudSync.isSyncBusy,
+      errorMessage = uiState.cloudSync.errorMessage,
+      onUseCloudBackup = {
+        viewModel.resolveCloudConflictUseCloud()
+      },
+      onUploadCurrentDevice = {
+        viewModel.resolveCloudConflictUseLocal()
+      },
+      onDismiss = {
+        viewModel.dismissCloudConflict()
+      }
+    )
+  }
 }
 
 // ====================================================================
@@ -1298,13 +1538,40 @@ private fun isNotificationsFullyEnabled(context: Context): Boolean {
   } else {
     true
   }
-  return runtimeGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+  return runtimeGranted &&
+    NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+    PrayerNotificationHelper.isActiveChannelEnabled(context)
 }
 
 private fun isExactAlarmAllowed(context: Context): Boolean {
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
   val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return true
   return alarmManager.canScheduleExactAlarms()
+}
+
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+  val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+  return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+private fun isAppStandbyBucketThrottled(context: Context): Boolean {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+  return try {
+    val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager
+      ?: return false
+    usm.appStandbyBucket >= android.app.usage.UsageStatsManager.STANDBY_BUCKET_RARE
+  } catch (_: Exception) {
+    false
+  }
+}
+
+private fun isBatteryBannerDismissedCurrently(context: Context): Boolean {
+  val prefs = context.getSharedPreferences("prayer_settings_prefs", Context.MODE_PRIVATE)
+  val dismissedAt = prefs.getLong("key_battery_opt_banner_dismissed_at", 0L)
+  if (dismissedAt <= 0L) return false
+  val elapsed = System.currentTimeMillis() - dismissedAt
+  return elapsed in 0L until (7L * 24 * 3600 * 1000L)
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -1318,9 +1585,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerStatusBannersSe
   hasLocationPermission: Boolean,
   hasNotificationPermission: Boolean,
   hasExactAlarmPermission: Boolean,
+  isBatteryUnrestricted: Boolean,
+  isAppStandbyThrottled: Boolean,
+  isBatteryBannerDismissed: Boolean,
   onGrantLocation: () -> Unit,
   onGrantNotification: () -> Unit,
   onGrantExactAlarm: () -> Unit,
+  onOpenBatterySettings: () -> Unit,
+  onDismissBatteryBanner: () -> Unit,
   onOpenUpdateDialog: () -> Unit,
   onDownloadApk: (String, String?) -> Unit,
   onOpenUri: (String) -> Unit
@@ -1539,6 +1811,75 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerStatusBannersSe
     }
   }
 
+  // Pixel / Android Battery Optimization Alert (zero-permission guidance for App battery usage -> Unrestricted)
+  if ((!isBatteryUnrestricted || isAppStandbyThrottled) && !isBatteryBannerDismissed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    item(key = "battery_optimization_alert") {
+      Card(
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.secondaryContainer
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("battery_optimization_banner")
+      ) {
+        Row(
+          modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 16.dp, end = 8.dp),
+          verticalAlignment = Alignment.Top
+        ) {
+          Icon(
+            imageVector = Icons.Default.BatterySaver,
+            contentDescription = "Battery optimization alert",
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier
+              .padding(top = 4.dp)
+              .size(28.dp)
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              Text(
+                text = AppLanguageHelper.getString("battery_opt_needed_title", uiState.appLanguage),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+              )
+              IconButton(
+                onClick = onDismissBatteryBanner,
+                modifier = Modifier
+                  .size(48.dp)
+                  .testTag("dismiss_battery_optimization_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Close,
+                  contentDescription = AppLanguageHelper.getString("dismiss", uiState.appLanguage),
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+              }
+            }
+            Text(
+              text = AppLanguageHelper.getString("battery_opt_needed_desc", uiState.appLanguage),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+              onClick = onOpenBatterySettings,
+              modifier = Modifier.testTag("open_battery_settings_button")
+            ) {
+              Text(AppLanguageHelper.getString("battery_opt_allow_btn", uiState.appLanguage))
+            }
+          }
+        }
+      }
+    }
+  }
+
   // App Update Available Banner
   if (uiState.appUpdateInfo?.hasUpdate == true) {
     val updateInfo = uiState.appUpdateInfo!!
@@ -1627,7 +1968,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerHeroSection(
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerRamadanSection(
   uiState: PrayerUiState,
   onToggleSuhoor: (Boolean) -> Unit,
-  onToggleIftar: (Boolean) -> Unit
+  onToggleIftar: (Boolean) -> Unit,
+  topGap: androidx.compose.ui.unit.Dp = 0.dp
 ) {
   if (uiState.isRamadanSeason || uiState.previewRamadanMode) {
     uiState.ramadanTiming?.let { timing ->
@@ -1636,7 +1978,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerRamadanSection(
           ramadanTiming = timing,
           appLanguage = uiState.appLanguage,
           onToggleSuhoorNotification = onToggleSuhoor,
-          onToggleIftarNotification = onToggleIftar
+          onToggleIftarNotification = onToggleIftar,
+          modifier = if (topGap > 0.dp) Modifier.padding(top = topGap) else Modifier
         )
       }
     }
@@ -1644,12 +1987,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerRamadanSection(
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerSolarTimesSection(
-  uiState: PrayerUiState
+  uiState: PrayerUiState,
+  topGap: androidx.compose.ui.unit.Dp = 0.dp
 ) {
   item(key = "solar_times_card", contentType = "solar_times_card") {
     SolarTimesCard(
       solarTimes = uiState.solarTimes,
-      appLanguage = uiState.appLanguage
+      appLanguage = uiState.appLanguage,
+      modifier = if (topGap > 0.dp) Modifier.padding(top = topGap) else Modifier
     )
   }
 }
@@ -1663,7 +2008,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerObligatorySecti
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(top = 4.dp),
+        .padding(top = 8.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1861,25 +2206,29 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerVoluntarySectio
 
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerForbiddenSection(
   uiState: PrayerUiState,
-  onToggleForbidden: (String, Boolean) -> Unit
+  onToggleForbidden: (String, Boolean) -> Unit,
+  topGap: androidx.compose.ui.unit.Dp = 0.dp
 ) {
   item(key = "forbidden_times_card", contentType = "forbidden_card") {
     ForbiddenPrayerTimesCard(
       forbiddenTimes = uiState.forbiddenTimes,
       appLanguage = uiState.appLanguage,
-      onToggleNotification = onToggleForbidden
+      onToggleNotification = onToggleForbidden,
+      modifier = if (topGap > 0.dp) Modifier.padding(top = topGap) else Modifier
     )
   }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerBatterySection(
-  uiState: PrayerUiState
+  uiState: PrayerUiState,
+  topGap: androidx.compose.ui.unit.Dp = 0.dp
 ) {
   item(key = "battery_architecture_card", contentType = "battery_card") {
     BatteryArchitectureCard(
       syncSource = uiState.syncSource,
       lastSynced = uiState.lastSyncedFormatted,
-      appLanguage = uiState.appLanguage
+      appLanguage = uiState.appLanguage,
+      modifier = if (topGap > 0.dp) Modifier.padding(top = topGap) else Modifier
     )
   }
 }
@@ -1969,9 +2318,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerTestingSection(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.prayerFooterSection(
   uiState: PrayerUiState,
   onCheckUpdates: () -> Unit,
+  onReportBug: () -> Unit,
   onSupportWorks: () -> Unit,
   onOpenQuranSite: () -> Unit
 ) {
@@ -2039,15 +2390,53 @@ private fun androidx.compose.foundation.lazy.LazyListScope.prayerFooterSection(
           .padding(4.dp)
           .testTag("app_version_text")
       )
-      Text(
-        text = AppLanguageHelper.getString("check_updates", uiState.appLanguage),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-          .clickable { onCheckUpdates() }
-          .padding(horizontal = 8.dp, vertical = 2.dp)
-          .testTag("check_for_updates_button")
-      )
+      Spacer(modifier = Modifier.height(6.dp))
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        OutlinedButton(
+          onClick = onCheckUpdates,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          modifier = Modifier.testTag("check_for_updates_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.SystemUpdate,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(15.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = AppLanguageHelper.getString("check_updates", uiState.appLanguage),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
+        OutlinedButton(
+          onClick = onReportBug,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          modifier = Modifier.testTag("footer_report_bug_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.BugReport,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = AppLanguageHelper.getString("report_bug", uiState.appLanguage),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
     }
   }
 }
@@ -2841,7 +3230,8 @@ fun SolarTimesCard(
   val sunsetFormatted = remember(solarTimes.sunsetFormatted, appLanguage) {
     AppLanguageHelper.localizeTime(solarTimes.sunsetFormatted, appLanguage)
   }
-  val isDark = isSystemInDarkTheme()
+  val surfaceColor = MaterialTheme.colorScheme.surface
+  val isDark = remember(surfaceColor) { surfaceColor.luminance() < 0.5f }
 
   val infiniteTransition = rememberInfiniteTransition(label = "solar_pulse")
   val pulseState = infiniteTransition.animateFloat(
@@ -3698,15 +4088,18 @@ fun NextPrayerHeroCard(
             fontWeight = FontWeight.Medium,
             fontSize = 12.sp
           )
-        } else if (!isForbidden && !showUpcomingOnTop && topPrayer?.type == PrayerType.ISHA && topPrayer.isMakruh) {
+        } else if (!isForbidden && !showUpcomingOnTop && (topPrayer?.type == PrayerType.ISHA || topPrayer?.type == PrayerType.ASR) && topPrayer.isMakruh) {
           Spacer(modifier = Modifier.height(3.dp))
+          val isAsrTop = topPrayer.type == PrayerType.ASR
           val locMakruh = if (!topPrayer.makruhTimeFormatted.isNullOrEmpty()) {
             AppLanguageHelper.localizeTime(topPrayer.makruhTimeFormatted, appLanguage)
           } else ""
           val descText = if (locMakruh.isNotEmpty()) {
-            String.format(Locale.getDefault(), AppLanguageHelper.getString("isha_makruh_active_desc", appLanguage), locMakruh)
+            val activeKey = if (isAsrTop) "asr_makruh_active_desc" else "isha_makruh_active_desc"
+            String.format(Locale.getDefault(), AppLanguageHelper.getString(activeKey, appLanguage), locMakruh)
           } else {
-            AppLanguageHelper.getString("isha_makruh_desc", appLanguage)
+            val fallbackKey = if (isAsrTop) "asr_makruh_desc" else "isha_makruh_desc"
+            AppLanguageHelper.getString(fallbackKey, appLanguage)
           }
           AdaptiveMarqueeText(
             text = "• $descText",
@@ -3715,12 +4108,14 @@ fun NextPrayerHeroCard(
             fontWeight = FontWeight.Medium,
             fontSize = 12.sp
           )
-        } else if (!isForbidden && !showUpcomingOnTop && topPrayer?.type == PrayerType.ISHA && topPrayer.isMakruhSoon) {
+        } else if (!isForbidden && !showUpcomingOnTop && (topPrayer?.type == PrayerType.ISHA || topPrayer?.type == PrayerType.ASR) && topPrayer.isMakruhSoon) {
           Spacer(modifier = Modifier.height(3.dp))
+          val isAsrTop = topPrayer.type == PrayerType.ASR
           val locMakruh = if (!topPrayer.makruhTimeFormatted.isNullOrEmpty()) {
             AppLanguageHelper.localizeTime(topPrayer.makruhTimeFormatted, appLanguage)
           } else "--:--"
-          val heroText = String.format(Locale.getDefault(), AppLanguageHelper.getString("isha_makruh_soon_hero", appLanguage), locMakruh)
+          val soonHeroKey = if (isAsrTop) "asr_makruh_soon_hero" else "isha_makruh_soon_hero"
+          val heroText = String.format(Locale.getDefault(), AppLanguageHelper.getString(soonHeroKey, appLanguage), locMakruh)
           AdaptiveMarqueeText(
             text = heroText,
             style = MaterialTheme.typography.bodySmall,
@@ -3731,6 +4126,16 @@ fun NextPrayerHeroCard(
         }
 
         if (isForbidden) {
+          if (activeForbiddenTime?.name == "Sunset Transition") {
+            Spacer(modifier = Modifier.height(3.dp))
+            AdaptiveMarqueeText(
+              text = "• ${AppLanguageHelper.getString("asr_makruh_hero", appLanguage)}",
+              style = MaterialTheme.typography.bodySmall,
+              color = if (isLightTheme) Color(0xFFB45309) else Color(0xFFFEF08A),
+              fontWeight = FontWeight.Medium,
+              fontSize = 12.sp
+            )
+          }
           Spacer(modifier = Modifier.height(3.dp))
           AdaptiveMarqueeText(
             text = AppLanguageHelper.getString("prohibited_now_sub", appLanguage),
@@ -4215,14 +4620,15 @@ private fun LiveTimerBarCountdownText(
 fun BatteryArchitectureCard(
   syncSource: String,
   lastSynced: String,
-  appLanguage: String = "en"
+  appLanguage: String = "en",
+  modifier: Modifier = Modifier
 ) {
   Card(
     colors = CardDefaults.cardColors(
       containerColor = MaterialTheme.colorScheme.surfaceVariant
     ),
     shape = RoundedCornerShape(16.dp),
-    modifier = Modifier.fillMaxWidth()
+    modifier = modifier.fillMaxWidth()
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4326,10 +4732,18 @@ private fun AdaptiveMarqueeText(
         isOverflowing = true
       }
     },
-    modifier = if (isOverflowing) modifier.basicMarquee(iterations = Int.MAX_VALUE) else modifier
+    modifier = if (isOverflowing) {
+      modifier.basicMarquee(
+        iterations = Int.MAX_VALUE,
+        spacing = MarqueeSpacing(12.dp)
+      )
+    } else {
+      modifier
+    }
   )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PrayerRowCard(
   prayer: PrayerItem,
@@ -4363,16 +4777,22 @@ fun PrayerRowCard(
     AppLanguageHelper.localizeTime(prayer.timeFormatted, appLanguage).replace(" ", "\u00A0")
   }
   val bottomText = remember(prayer, appLanguage, localizedDesc, isCurrent, isHighlighted, isPassed) {
+    val isAsr = prayer.type == PrayerType.ASR
     when {
       prayer.isMakruhSoon && !prayer.makruhTimeFormatted.isNullOrEmpty() -> {
         val locMakruh = AppLanguageHelper.localizeTime(prayer.makruhTimeFormatted, appLanguage)
-        String.format(Locale.getDefault(), AppLanguageHelper.getString("isha_makruh_soon_desc", appLanguage), locMakruh)
+        val soonDescKey = if (isAsr) "asr_makruh_soon_desc" else "isha_makruh_soon_desc"
+        String.format(Locale.getDefault(), AppLanguageHelper.getString(soonDescKey, appLanguage), locMakruh)
       }
       prayer.isMakruh && !prayer.makruhTimeFormatted.isNullOrEmpty() -> {
         val locMakruh = AppLanguageHelper.localizeTime(prayer.makruhTimeFormatted, appLanguage)
-        String.format(Locale.getDefault(), AppLanguageHelper.getString("isha_makruh_active_desc", appLanguage), locMakruh)
+        val activeDescKey = if (isAsr) "asr_makruh_active_desc" else "isha_makruh_active_desc"
+        String.format(Locale.getDefault(), AppLanguageHelper.getString(activeDescKey, appLanguage), locMakruh)
       }
-      prayer.isMakruh -> AppLanguageHelper.getString("isha_makruh_desc", appLanguage)
+      prayer.isMakruh -> {
+        val descKey = if (isAsr) "asr_makruh_desc" else "isha_makruh_desc"
+        AppLanguageHelper.getString(descKey, appLanguage)
+      }
       isCurrent -> "${AppLanguageHelper.getString("current_prayer_prefix", appLanguage)}$localizedDesc"
       isHighlighted -> localizedDesc
       isPassed && localizedDesc.isNotEmpty() -> "${AppLanguageHelper.getString("passed_prefix", appLanguage)}$localizedDesc"
@@ -4432,9 +4852,10 @@ fun PrayerRowCard(
       Column(
         modifier = Modifier.weight(1f)
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.fillMaxWidth()
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
           Text(
             text = localizedName,
@@ -4443,14 +4864,13 @@ fun PrayerRowCard(
             color = textColor,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier.align(Alignment.CenterVertically)
           )
           if (isHighlighted) {
             Surface(
               shape = RoundedCornerShape(5.dp),
               color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.padding(start = 5.dp)
+              modifier = Modifier.align(Alignment.CenterVertically)
             ) {
               Text(
                 text = AppLanguageHelper.getString("next_badge", appLanguage),
@@ -4467,7 +4887,7 @@ fun PrayerRowCard(
             Surface(
               shape = RoundedCornerShape(5.dp),
               color = MaterialTheme.colorScheme.secondary,
-              modifier = Modifier.padding(start = 5.dp)
+              modifier = Modifier.align(Alignment.CenterVertically)
             ) {
               Text(
                 text = AppLanguageHelper.getString("current_badge", appLanguage),
@@ -4485,7 +4905,7 @@ fun PrayerRowCard(
             Surface(
               shape = RoundedCornerShape(5.dp),
               color = Color(0xFFD97706),
-              modifier = Modifier.padding(start = 5.dp)
+              modifier = Modifier.align(Alignment.CenterVertically)
             ) {
               Text(
                 text = AppLanguageHelper.getString("makruh_badge", appLanguage),
@@ -4502,16 +4922,14 @@ fun PrayerRowCard(
             Surface(
               shape = RoundedCornerShape(5.dp),
               color = Color(0xFFEA580C),
-              modifier = Modifier.padding(start = 5.dp)
+              modifier = Modifier.align(Alignment.CenterVertically)
             ) {
-              Text(
+              AdaptiveMarqueeText(
                 text = AppLanguageHelper.getString("makruh_soon_badge", appLanguage),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 9.sp,
-                maxLines = 1,
-                softWrap = false,
                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
               )
             }
@@ -4577,7 +4995,7 @@ fun PrayerRowCard(
             softWrap = false
           )
         }
-        if (prayer.type == PrayerType.ISHA && !prayer.makruhTimeFormatted.isNullOrEmpty() && !isPassed) {
+        if ((prayer.type == PrayerType.ISHA || prayer.type == PrayerType.ASR) && !prayer.makruhTimeFormatted.isNullOrEmpty() && !isPassed) {
           val isNearOrActive = prayer.isMakruhSoon || prayer.isMakruh
           val makruhStr = remember(prayer.makruhTimeFormatted, appLanguage, isNearOrActive) {
             val localizedMakruhTime = AppLanguageHelper.localizeTime(prayer.makruhTimeFormatted, appLanguage)
@@ -4971,6 +5389,7 @@ fun getPrayerIcon(type: PrayerType): ImageVector {
 @Composable
 fun PrayerSideMenuContent(
   uiState: PrayerUiState,
+  onOpenCloudSync: () -> Unit = {},
   onOpenSettings: () -> Unit = {},
   onToggleDataSaver: (Boolean) -> Unit = {},
   onOpenLanguage: () -> Unit,
@@ -5057,6 +5476,89 @@ fun PrayerSideMenuContent(
         .fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+
+      // 1. Cloud Backup & Google Account Sync
+      item(key = "drawer_cloud_sync") {
+        val cloudSync = uiState.cloudSync
+        NavigationDrawerItem(
+          icon = {
+            if (cloudSync.isAuthBusy || cloudSync.isSyncBusy) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary
+              )
+            } else {
+              Icon(
+                imageVector = when {
+                  !cloudSync.isSignedIn -> Icons.Default.CloudSync
+                  cloudSync.hasPendingOfflineChanges || !uiState.isOnline -> Icons.Default.CloudUpload
+                  else -> Icons.Default.CloudDone
+                },
+                contentDescription = AppLanguageHelper.getString("cloud_backup_title", lang),
+                tint = MaterialTheme.colorScheme.primary
+              )
+            }
+          },
+          label = {
+            Column {
+              Text(
+                text = AppLanguageHelper.getString("cloud_backup_title", lang),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = when {
+                  !cloudSync.isSignedIn -> AppLanguageHelper.getString("cloud_backup_sub", lang)
+                  cloudSync.isSyncBusy -> AppLanguageHelper.getString("syncing_cloud", lang)
+                  uiState.isDataSaverBlocked && cloudSync.hasPendingOfflineChanges ->
+                    AppLanguageHelper.getString("cloud_status_queued_data_saver", lang)
+                  uiState.isDataSaverBlocked ->
+                    AppLanguageHelper.getString("cloud_status_paused_data_saver", lang)
+                  cloudSync.hasPendingOfflineChanges -> AppLanguageHelper.getString("cloud_status_pending", lang)
+                  else -> cloudSync.email ?: cloudSync.displayName ?: AppLanguageHelper.getString("cloud_status_synced", lang)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (cloudSync.isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          },
+          badge = {
+            if (cloudSync.isSignedIn) {
+              val isQueuedOrPaused = cloudSync.hasPendingOfflineChanges || uiState.isDataSaverBlocked
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (isQueuedOrPaused) {
+                  MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                  MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                }
+              ) {
+                Text(
+                  text = when {
+                    cloudSync.hasPendingOfflineChanges -> "Queued"
+                    uiState.isDataSaverBlocked -> "Paused"
+                    else -> "Synced"
+                  },
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = if (isQueuedOrPaused) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                  } else {
+                    MaterialTheme.colorScheme.primary
+                  },
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
+          },
+          selected = false,
+          onClick = onOpenCloudSync,
+          modifier = Modifier.testTag("drawer_item_cloud_sync")
+        )
+      }
 
       // 2. Refresh Prayers / Sync Now
       item(key = "drawer_refresh") {
@@ -5178,18 +5680,10 @@ fun PrayerSideMenuContent(
             )
           },
           label = {
-            Column {
-              Text(
-                text = AppLanguageHelper.getString("mosque_finder", lang),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
-              )
-              Text(
-                text = AppLanguageHelper.getString("mosque_finder_sub", lang),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-              )
-            }
+            Text(
+              text = AppLanguageHelper.getString("mosque_finder", lang),
+              style = MaterialTheme.typography.labelLarge
+            )
           },
           selected = false,
           onClick = onOpenMosqueFinder,
@@ -5209,18 +5703,10 @@ fun PrayerSideMenuContent(
             )
           },
           label = {
-            Column {
-              Text(
-                text = AppLanguageHelper.getString("local_prayer_timings", lang),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
-              )
-              Text(
-                text = AppLanguageHelper.getString("local_prayer_timings_sub", lang),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-              )
-            }
+            Text(
+              text = AppLanguageHelper.getString("local_prayer_timings", lang),
+              style = MaterialTheme.typography.labelLarge
+            )
           },
           selected = false,
           onClick = onOpenLocalPrayers,
@@ -5239,32 +5725,10 @@ fun PrayerSideMenuContent(
             )
           },
           label = {
-            Column {
-              Text(
-                text = AppLanguageHelper.getString("hijri_calendar", lang),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
-              )
-              Text(
-                text = AppLanguageHelper.getString("hijri_calendar_sub", lang),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-              )
-            }
-          },
-          badge = {
-            Surface(
-              shape = RoundedCornerShape(8.dp),
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-            ) {
-              Text(
-                text = AppLanguageHelper.getString("synced_live", lang),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-              )
-            }
+            Text(
+              text = AppLanguageHelper.getString("hijri_calendar", lang),
+              style = MaterialTheme.typography.labelLarge
+            )
           },
           selected = false,
           onClick = onOpenHijriCalendar,
@@ -5283,36 +5747,10 @@ fun PrayerSideMenuContent(
             )
           },
           label = {
-            Column {
-              Text(
-                text = AppLanguageHelper.getString("important_prayers", lang),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-              )
-              Text(
-                text = AppLanguageHelper.getString("important_prayers_sub", lang),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
-              )
-            }
-          },
-          badge = {
-            Surface(
-              shape = RoundedCornerShape(8.dp),
-              color = Color(0xFF047857).copy(alpha = 0.15f)
-            ) {
-              Text(
-                text = when (lang) {
-                  "bn" -> "আমল"
-                  "ar" -> "دعاء"
-                  else -> "Duas"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF047857),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-              )
-            }
+            Text(
+              text = AppLanguageHelper.getString("important_prayers", lang),
+              style = MaterialTheme.typography.labelLarge
+            )
           },
           selected = false,
           onClick = onOpenImportantPrayers,
@@ -5382,20 +5820,10 @@ fun PrayerSideMenuContent(
             )
           },
           label = {
-            Column {
-              Text(
-                text = AppLanguageHelper.getString("settings", lang),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-              )
-              Text(
-                text = AppLanguageHelper.getString("settings_sub", lang),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-            }
+            Text(
+              text = AppLanguageHelper.getString("settings", lang),
+              style = MaterialTheme.typography.labelLarge
+            )
           },
           selected = false,
           onClick = {
@@ -5651,15 +6079,18 @@ fun ThemeSelectionDialog(
       ) {
         themes.forEach { (key, name, icon) ->
           val isSelected = currentTheme == key
+          val (originModifier, triggerThemeClick) = rememberThemeButtonOriginAndTrigger(
+            themeMode = key,
+            onThemeSelected = onThemeSelected,
+            afterTrigger = onDismiss
+          )
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
             modifier = Modifier
               .fillMaxWidth()
-              .clickable {
-                onThemeSelected(key)
-                onDismiss()
-              }
+              .then(originModifier)
+              .clickable { triggerThemeClick() }
               .testTag("theme_option_$key")
           ) {
             Row(
@@ -5688,10 +6119,7 @@ fun ThemeSelectionDialog(
               }
               RadioButton(
                 selected = isSelected,
-                onClick = {
-                  onThemeSelected(key)
-                  onDismiss()
-                }
+                onClick = { triggerThemeClick() }
               )
             }
           }
@@ -5720,21 +6148,28 @@ private fun AnimatedDateHeader(
   modifier: Modifier = Modifier
 ) {
   var showHijri by remember { mutableStateOf(false) }
-  val context = LocalContext.current
+  val dayKeyFormatter = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US) }
+  var currentDayKey by remember { mutableStateOf(dayKeyFormatter.format(Date())) }
+  var todayDate by remember { mutableStateOf(Date()) }
 
-  // Periodically flip between Gregorian and Hijri date every 4.5 seconds
+  // Periodically flip between Gregorian and Hijri date every 4.5 seconds & catch local 12:00 AM rollover
   LaunchedEffect(Unit) {
     while (true) {
       kotlinx.coroutines.delay(4500)
+      val now = Date()
+      val newDayKey = dayKeyFormatter.format(now)
+      if (newDayKey != currentDayKey) {
+        currentDayKey = newDayKey
+        todayDate = now
+      }
       showHijri = !showHijri
     }
   }
 
-  val todayDate = remember { Date() }
-  val gregorianFormatted = remember(appLanguage, todayDate) {
+  val gregorianFormatted = remember(appLanguage, currentDayKey) {
     HijriDateHelper.formatGregorianDate(todayDate, appLanguage)
   }
-  val hijriFormatted = remember(appLanguage, todayDate, hijriAdjustmentDays) {
+  val hijriFormatted = remember(appLanguage, currentDayKey, hijriAdjustmentDays) {
     val h = HijriDateHelper.getHijriDate(todayDate, hijriAdjustmentDays)
     HijriDateHelper.formatHijriDate(h, appLanguage)
   }

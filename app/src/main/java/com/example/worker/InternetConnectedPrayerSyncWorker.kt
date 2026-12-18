@@ -26,6 +26,7 @@ class InternetConnectedPrayerSyncWorker(
     return try {
       val city = PrayerSyncManager.getSelectedCity(context)
       val entity = PrayerSyncManager.syncNow(context, city)
+      com.example.util.WidgetThemeHelper.updateAllAppWidgets(context)
       Log.d(TAG, "Timings updated successfully upon internet connection: ${entity.syncSource}")
 
       // Reschedule worker so the next internet reconnection will trigger again

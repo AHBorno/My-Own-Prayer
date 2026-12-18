@@ -6,18 +6,19 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
 import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
 import com.example.util.AppLanguageHelper
 import com.example.util.TasbeehPreferences
+import com.example.util.WidgetAppearanceMode
+import com.example.util.WidgetThemeHelper
 
 class TasbeehWidgetProvider : AppWidgetProvider() {
 
   companion object {
-    const val ACTION_INCREMENT = "com.example.widget.TASBEEH_INCREMENT"
-    const val ACTION_RESET = "com.example.widget.TASBEEH_RESET"
-    const val ACTION_NEXT_DHIKR = "com.example.widget.TASBEEH_NEXT_DHIKR"
     const val ACTION_UPDATE_WIDGET = "com.example.widget.TASBEEH_UPDATE_ALL"
 
     fun updateAllWidgets(context: Context) {
@@ -41,86 +42,74 @@ class TasbeehWidgetProvider : AppWidgetProvider() {
       val count = TasbeehPreferences.getCount(context)
       val rounds = TasbeehPreferences.getRoundCount(context)
       val target = TasbeehPreferences.getTargetCount(context)
-      val dhikr = TasbeehPreferences.getCurrentDhikr(context)
       val lang = AppLanguageHelper.getSavedLanguage(context)
 
-      val targetStr = if (target > 0) "$target" else "∞"
+      val targetStr = if (target > 0) AppLanguageHelper.localizeNumbers(target.toString(), lang) else "∞"
+      val countStr = AppLanguageHelper.localizeNumbers(count.toString(), lang)
+      val roundsStr = AppLanguageHelper.localizeNumbers(rounds.toString(), lang)
+
       val titleStr = when (lang) {
         "bn" -> "তাসবিহ"
         "ar" -> "مسبحة"
         else -> "Tasbeeh"
       }
-      val transliteration = when (lang) {
-        "bn" -> dhikr.meaningBn
-        "ar" -> dhikr.meaningAr
-        else -> "${dhikr.transliteration} • ${dhikr.meaningEn}"
+      val subtext = when (lang) {
+        "bn" -> "লক্ষ্য: $targetStr • রাউন্ড: $roundsStr"
+        "ar" -> "الهدف: $targetStr • الجولة: $roundsStr"
+        else -> "Target: $targetStr • R $roundsStr"
+      }
+      val tapHint = when (lang) {
+        "bn" -> "খুলতে ট্যাপ করুন"
+        "ar" -> "انقر للفتح"
+        else -> "Tap to open"
       }
 
       views.setTextViewText(R.id.widget_title, titleStr)
-      views.setTextViewText(R.id.widget_dhikr_arabic, dhikr.arabic)
-      views.setTextViewText(R.id.widget_dhikr_transliteration, transliteration)
-      views.setTextViewText(R.id.widget_count_text, count.toString())
-
-      val subtext = when (lang) {
-        "bn" -> "লক্ষ্য: $targetStr • রাউন্ড: $rounds"
-        "ar" -> "الهدف: $targetStr • الجولة: $rounds"
-        else -> "Target: $targetStr • R $rounds"
-      }
+      views.setTextViewText(R.id.widget_count_text, countStr)
       views.setTextViewText(R.id.widget_subtext, subtext)
+      views.setTextViewText(R.id.widget_tap_hint, tapHint)
 
-      // 1. Increment click pending intent
-      val incIntent = Intent(context, TasbeehWidgetProvider::class.java).apply {
-        action = ACTION_INCREMENT
-        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+      // Apply dynamic Light (White), Dark, or Dark+BatterySaver (OLED Black) theme
+      val mode = WidgetThemeHelper.resolveWidgetAppearance(context)
+      when (mode) {
+        WidgetAppearanceMode.LIGHT -> {
+          views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_background_light)
+          views.setTextColor(R.id.widget_title, Color.parseColor("#047857"))
+          views.setTextColor(R.id.widget_count_text, Color.parseColor("#047857"))
+          views.setTextColor(R.id.widget_subtext, Color.parseColor("#475569"))
+          views.setTextColor(R.id.widget_tap_hint, Color.parseColor("#64748B"))
+          views.setInt(R.id.widget_tasbeeh_icon, "setColorFilter", Color.parseColor("#047857"))
+        }
+        WidgetAppearanceMode.DARK_OLED_BLACK -> {
+          views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_background_oled)
+          views.setTextColor(R.id.widget_title, Color.parseColor("#34D399"))
+          views.setTextColor(R.id.widget_count_text, Color.parseColor("#10B981"))
+          views.setTextColor(R.id.widget_subtext, Color.parseColor("#94A3B8"))
+          views.setTextColor(R.id.widget_tap_hint, Color.parseColor("#64748B"))
+          views.setInt(R.id.widget_tasbeeh_icon, "setColorFilter", Color.WHITE)
+        }
+        WidgetAppearanceMode.DARK_NORMAL -> {
+          views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_background)
+          views.setTextColor(R.id.widget_title, Color.parseColor("#34D399"))
+          views.setTextColor(R.id.widget_count_text, Color.parseColor("#10B981"))
+          views.setTextColor(R.id.widget_subtext, Color.parseColor("#94A3B8"))
+          views.setTextColor(R.id.widget_tap_hint, Color.parseColor("#64748B"))
+          views.setInt(R.id.widget_tasbeeh_icon, "setColorFilter", Color.WHITE)
+        }
       }
-      val incPendingIntent = PendingIntent.getBroadcast(
-        context,
-        1001,
-        incIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-      )
-      views.setOnClickPendingIntent(R.id.btn_widget_increment, incPendingIntent)
 
-      // 2. Reset click pending intent
-      val resetIntent = Intent(context, TasbeehWidgetProvider::class.java).apply {
-        action = ACTION_RESET
-        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-      }
-      val resetPendingIntent = PendingIntent.getBroadcast(
-        context,
-        1002,
-        resetIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-      )
-      views.setOnClickPendingIntent(R.id.btn_widget_reset, resetPendingIntent)
-
-      // 3. Next Dhikr click pending intent
-      val swapIntent = Intent(context, TasbeehWidgetProvider::class.java).apply {
-        action = ACTION_NEXT_DHIKR
-        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-      }
-      val swapPendingIntent = PendingIntent.getBroadcast(
-        context,
-        1003,
-        swapIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-      )
-      views.setOnClickPendingIntent(R.id.btn_widget_swap_dhikr, swapPendingIntent)
-
-      // 4. Open App click pending intent
+      // Clicking anywhere on the widget opens the in-app Tasbeeh counter
       val openAppIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra("SOURCE", "TASBEEH")
       }
       val openAppPendingIntent = PendingIntent.getActivity(
         context,
-        1004,
+        appWidgetId * 100 + 4,
         openAppIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
       )
-      views.setOnClickPendingIntent(R.id.widget_dhikr_container, openAppPendingIntent)
-      views.setOnClickPendingIntent(R.id.widget_count_container, openAppPendingIntent)
-      views.setOnClickPendingIntent(R.id.widget_title, openAppPendingIntent)
+      views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent)
 
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
@@ -136,23 +125,21 @@ class TasbeehWidgetProvider : AppWidgetProvider() {
     }
   }
 
+  override fun onAppWidgetOptionsChanged(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetId: Int,
+    newOptions: Bundle
+  ) {
+    super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+    updateAppWidget(context, appWidgetManager, appWidgetId)
+  }
+
   override fun onReceive(context: Context, intent: Intent?) {
     super.onReceive(context, intent)
     if (intent == null) return
 
     when (intent.action) {
-      ACTION_INCREMENT -> {
-        TasbeehPreferences.increment(context)
-        updateAllWidgets(context)
-      }
-      ACTION_RESET -> {
-        TasbeehPreferences.reset(context, resetRounds = false)
-        updateAllWidgets(context)
-      }
-      ACTION_NEXT_DHIKR -> {
-        TasbeehPreferences.nextDhikr(context)
-        updateAllWidgets(context)
-      }
       ACTION_UPDATE_WIDGET,
       AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
         updateAllWidgets(context)

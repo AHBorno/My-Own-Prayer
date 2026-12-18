@@ -1,0 +1,110 @@
+{
+  "entities": {
+    "UserPreferenceBackup": {
+      "title": "UserPreferenceBackup",
+      "description": "Cloud backup of user notification toggles (Fard, Nawafil, Forbidden times), local mosque timings/toggles, Hijri date widget preset, and Tasbeeh dhikr counts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this backup document."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address from Google Sign-In."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In."
+        },
+        "enabledPrayers": {
+          "type": "array",
+          "description": "List of enabled prayer notification names across Fard and Nawafil prayers.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabledForbiddenTimes": {
+          "type": "array",
+          "description": "List of enabled forbidden prayer time alert names.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "localTimings": {
+          "type": "object",
+          "description": "Map of obligatory prayer name to user-set local mosque time in HH:mm 24-hour format."
+        },
+        "localEnabled": {
+          "type": "object",
+          "description": "Map of obligatory prayer name to boolean enabled state for local mosque prayer reminders."
+        },
+        "localLastUpdatedMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds when local mosque timings were last updated by the user."
+        },
+        "hijriWidget": {
+          "type": "object",
+          "description": "Hijri Date home screen widget customization preset (transparent, fontColorArgb, colorSliderPosition, dateStyle, fontStyle, language, sidewaysRight)."
+        },
+        "tasbeeh": {
+          "type": "object",
+          "description": "Tasbeeh dhikr counter counts (currentCount, totalCount, roundCount)."
+        },
+        "lastDeviceId": {
+          "type": "string",
+          "description": "Stable per-install UUID of the device that performed the last cloud backup push."
+        },
+        "lastDeviceName": {
+          "type": "string",
+          "description": "Human-readable hardware model name of the device that performed the last cloud backup push."
+        },
+        "overwriteEpoch": {
+          "type": "integer",
+          "description": "Monotonic integer incremented when a newer device explicitly overwrites cloud backup on multi-device conflict."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud backup document was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest preference sync push."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "enabledPrayers",
+        "enabledForbiddenTimes",
+        "localTimings",
+        "localEnabled",
+        "localLastUpdatedMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "google.com"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "UserPreferenceBackup",
+          "schema": {
+            "$ref": "#/entities/UserPreferenceBackup"
+          },
+          "description": "Per-user cloud backup document containing prayer toggles, local mosque timings, Hijri widget preset, and Tasbeeh counts."
+        }
+      }
+    ]
+  }
+}

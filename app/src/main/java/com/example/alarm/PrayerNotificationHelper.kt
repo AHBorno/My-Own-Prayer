@@ -40,29 +40,210 @@ object PrayerNotificationHelper {
   const val FORBIDDEN_NOTIFICATION_ID = 1002
   const val RAMADAN_NOTIFICATION_ID = 1003
   const val EID_MUBARAK_NOTIFICATION_ID = 1005
+  const val EID_AL_ADHA_NOTIFICATION_ID = 1006
   const val LOCAL_PRAYER_NOTIFICATION_ID = 1010
   const val STALE_LOCAL_PRAYER_NOTIFICATION_ID = 1015
 
+  // Legacy IDs to clear
+  private const val PREFS_SETTINGS = "prayer_settings_prefs"
+  private const val KEY_ACTIVE_NOTIF_TOKEN = "key_active_notif_token"
+  private const val KEY_ACTIVE_NOTIF_ID = "key_active_notif_id"
+  private const val KEY_ACTIVE_NOTIF_END_MILLIS = "key_active_notif_end_millis"
+  private val tokenCounter = java.util.concurrent.atomic.AtomicLong(0L)
+
+  const val DELIVERY_GRACE_MILLIS = 5 * 60 * 1000L
+  const val GRACE_AUTO_DISMISS_MILLIS = 2 * 60 * 1000L
+
   /**
-   * Cancels any previously posted notifications for the specified category ID (plus legacy IDs)
-   * and always dismisses any active Forbidden Prayer Time notification so it never lingers when
-   * a new notification arrives.
+   * Computes how long a timed notification should remain active before auto-dismissal.
+   * Returns:
+   * - `null` when no explicit end time was provided.
+   * - Positive milliseconds remaining when within the active window or within the 5-minute
+   *   Doze-delivery grace window after [endTimeMillis] (capping grace display at 2 minutes).
+   * - `-1L` when the alert is genuinely expired past the grace window and should be skipped.
+   */
+  fun resolveNotificationTimeoutMillis(nowMillis: Long, endTimeMillis: Long?): Long? {
+    if (endTimeMillis == null) return null
+    if (endTimeMillis > nowMillis) {
+      return endTimeMillis - nowMillis
+    }
+    val overdueMillis = nowMillis - endTimeMillis
+    return if (overdueMillis <= DELIVERY_GRACE_MILLIS) {
+      GRACE_AUTO_DISMISS_MILLIS
+    } else {
+      -1L
+    }
+  }
+
+  private fun nextNotificationToken(): Long {
+    val now = System.currentTimeMillis()
+    val token = (now shl 8) xor tokenCounter.incrementAndGet()
+    return if (token == 0L) 1L else token
+  }
+
+  private fun clearActiveNotificationTracking(context: Context) {
+    try {
+      context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+        .edit()
+        .remove(KEY_ACTIVE_NOTIF_TOKEN)
+        .remove(KEY_ACTIVE_NOTIF_ID)
+        .remove(KEY_ACTIVE_NOTIF_END_MILLIS)
+        .apply()
+    } catch (_: Exception) {}
+  }
+
+  private fun prepareAutoDismissForNotification(
+    context: Context,
+    builder: NotificationCompat.Builder,
+    targetNotificationId: Int,
+    endTimeMillis: Long?
+  ): Pair<Long, Long>? {
+    val now = System.currentTimeMillis()
+    val timeoutMillis = resolveNotificationTimeoutMillis(now, endTimeMillis) ?: return null
+    if (timeoutMillis <= 0L) return null
+    val effectiveDismissAt = if (endTimeMillis != null && endTimeMillis > now) {
+      endTimeMillis
+    } else {
+      now + timeoutMillis
+    }
+
+    builder.setTimeoutAfter(timeoutMillis)
+    val token = nextNotificationToken()
+    try {
+      context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+        .edit()
+        .putLong(KEY_ACTIVE_NOTIF_TOKEN, token)
+        .putInt(KEY_ACTIVE_NOTIF_ID, targetNotificationId)
+        .putLong(KEY_ACTIVE_NOTIF_END_MILLIS, effectiveDismissAt)
+        .apply()
+    } catch (_: Exception) {}
+    return Pair(token, effectiveDismissAt)
+  }
+
+  private fun commitAutoDismissAlarm(
+    context: Context,
+    targetNotificationId: Int,
+    autoDismissInfo: Pair<Long, Long>?
+  ) {
+    if (autoDismissInfo == null) return
+    PrayerAlarmScheduler.scheduleAutoDismissAlarm(
+      context = context,
+      dismissAtMillis = autoDismissInfo.second,
+      targetNotificationId = targetNotificationId,
+      token = autoDismissInfo.first
+    )
+  }
+
+  /**
+   * Handles automatic end-of-window dismissal broadcast. Verifies [token] matches the currently
+   * active notification so a delayed or stale auto-dismiss alarm can never dismiss a newer alert.
+   */
+  fun handleAutoDismiss(context: Context, token: Long, targetNotificationId: Int) {
+    try {
+      val prefs = context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+      val activeToken = prefs.getLong(KEY_ACTIVE_NOTIF_TOKEN, 0L)
+      if (token != 0L && activeToken != 0L && token != activeToken) {
+        return
+      }
+      if (activeToken == 0L && token != 0L) {
+        return
+      }
+
+      AlertSoundManager.stopSound()
+      clearActiveNotificationTracking(context)
+      val notificationManager = NotificationManagerCompat.from(context)
+      notificationManager.cancel(targetNotificationId)
+      notificationManager.cancel(PRAYER_NOTIFICATION_ID)
+      notificationManager.cancel(FORBIDDEN_NOTIFICATION_ID)
+      notificationManager.cancel(RAMADAN_NOTIFICATION_ID)
+      notificationManager.cancel(LOCAL_PRAYER_NOTIFICATION_ID)
+    } catch (_: Exception) {}
+  }
+
+  /**
+   * Handles manual user swipe/dismissal so audio stops and pending auto-dismiss alarms are cleaned up.
+   */
+  fun handleUserDismissed(context: Context) {
+    AlertSoundManager.stopSound()
+    clearActiveNotificationTracking(context)
+    PrayerAlarmScheduler.cancelAutoDismissAlarm(context)
+  }
+
+  /**
+   * Dismisses any previously posted timed notification whose window end time has already passed.
+   */
+  fun dismissExpiredNotificationIfNeeded(context: Context, now: Long = System.currentTimeMillis()) {
+    try {
+      val prefs = context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+      val activeEndMillis = prefs.getLong(KEY_ACTIVE_NOTIF_END_MILLIS, 0L)
+      if (activeEndMillis in 1L..now) {
+        val activeId = prefs.getInt(KEY_ACTIVE_NOTIF_ID, PRAYER_NOTIFICATION_ID)
+        val notificationManager = NotificationManagerCompat.from(context)
+        notificationManager.cancel(activeId)
+        notificationManager.cancel(PRAYER_NOTIFICATION_ID)
+        notificationManager.cancel(FORBIDDEN_NOTIFICATION_ID)
+        notificationManager.cancel(RAMADAN_NOTIFICATION_ID)
+        notificationManager.cancel(LOCAL_PRAYER_NOTIFICATION_ID)
+        AlertSoundManager.stopSound()
+        clearActiveNotificationTracking(context)
+        PrayerAlarmScheduler.cancelAutoDismissAlarm(context)
+      }
+    } catch (_: Exception) {}
+  }
+
+  /**
+   * Attaches a one-shot auto-dismiss alarm to an already-posted notification (e.g. legacy alarm fallback).
+   */
+  fun attachAutoDismissToActiveNotification(
+    context: Context,
+    targetNotificationId: Int,
+    endTimeMillis: Long
+  ) {
+    if (endTimeMillis <= System.currentTimeMillis()) return
+    try {
+      val prefs = context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+      if (prefs.getLong(KEY_ACTIVE_NOTIF_END_MILLIS, 0L) > 0L) return
+      val token = nextNotificationToken()
+      prefs.edit()
+        .putLong(KEY_ACTIVE_NOTIF_TOKEN, token)
+        .putInt(KEY_ACTIVE_NOTIF_ID, targetNotificationId)
+        .putLong(KEY_ACTIVE_NOTIF_END_MILLIS, endTimeMillis)
+        .apply()
+      PrayerAlarmScheduler.scheduleAutoDismissAlarm(
+        context = context,
+        dismissAtMillis = endTimeMillis,
+        targetNotificationId = targetNotificationId,
+        token = token
+      )
+    } catch (_: Exception) {}
+  }
+
+  /**
+   * Cancels ALL previously posted prayer-cycle notifications across categories so a new notification
+   * always replaces the previous one, and clears any pending auto-dismiss alarm.
    */
   fun clearPreviousNotifications(context: Context, categoryNotificationId: Int? = null) {
     try {
-      AlertSoundManager.stopSound()
       val notificationManager = NotificationManagerCompat.from(context)
-      // Always dismiss any active Forbidden Prayer Time notification when a new notification arrives
+      if (categoryNotificationId == STALE_LOCAL_PRAYER_NOTIFICATION_ID) {
+        notificationManager.cancel(STALE_LOCAL_PRAYER_NOTIFICATION_ID)
+        return
+      }
+
+      AlertSoundManager.stopSound()
+      clearActiveNotificationTracking(context)
+      PrayerAlarmScheduler.cancelAutoDismissAlarm(context)
+
+      notificationManager.cancel(PRAYER_NOTIFICATION_ID)
       notificationManager.cancel(FORBIDDEN_NOTIFICATION_ID)
+      notificationManager.cancel(RAMADAN_NOTIFICATION_ID)
+      notificationManager.cancel(EID_MUBARAK_NOTIFICATION_ID)
+      notificationManager.cancel(EID_AL_ADHA_NOTIFICATION_ID)
+      notificationManager.cancel(LOCAL_PRAYER_NOTIFICATION_ID)
+      notificationManager.cancel(STALE_LOCAL_PRAYER_NOTIFICATION_ID)
+      notificationManager.cancel(com.example.util.FeatureNotificationHelper.NOTIFICATION_ID)
       if (categoryNotificationId != null) {
         notificationManager.cancel(categoryNotificationId)
-        if (categoryNotificationId == FORBIDDEN_NOTIFICATION_ID) {
-          notificationManager.cancel(PRAYER_NOTIFICATION_ID)
-        }
-      } else {
-        notificationManager.cancel(PRAYER_NOTIFICATION_ID)
-        notificationManager.cancel(RAMADAN_NOTIFICATION_ID)
-        notificationManager.cancel(EID_MUBARAK_NOTIFICATION_ID)
       }
       // Also clear any legacy individual prayer/forbidden notification IDs
       val legacyIds = intArrayOf(100, 101, 102, 103, 104, 105, 106, 107, 108, 200, 201, 202, 203, 888, 999)
@@ -176,6 +357,22 @@ object PrayerNotificationHelper {
     }
   }
 
+  /**
+   * Checks whether the currently active notification channel has not been individually disabled
+   * (IMPORTANCE_NONE) by the user or OS notification settings on Android 8+.
+   */
+  fun isActiveChannelEnabled(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+    return try {
+      createNotificationChannel(context)
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return true
+      val channel = nm.getNotificationChannel(getActiveChannelId(context)) ?: return true
+      channel.importance != NotificationManager.IMPORTANCE_NONE
+    } catch (_: Exception) {
+      true
+    }
+  }
+
   private fun playAlertSoundIfCustom(context: Context) {
     val priority = getSavedPriority(context)
     if (priority == PRIORITY_SILENT) return // Silent mode: strictly no audio!
@@ -213,21 +410,28 @@ object PrayerNotificationHelper {
     prayerName: String,
     prayerTime: String,
     notificationId: Int = PRAYER_NOTIFICATION_ID,
-    isRamadan: Boolean = false
+    isRamadan: Boolean = false,
+    endTimeMillis: Long? = null
   ) {
+    val resolvedTimeout = resolveNotificationTimeoutMillis(System.currentTimeMillis(), endTimeMillis)
+    if (resolvedTimeout != null && resolvedTimeout < 0L) {
+      return
+    }
+
     com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
     createNotificationChannel(context)
 
-    // Replace only the previous regular prayer notification without wiping Eid/Local/Forbidden alerts
+    // Dismiss any previous active notification across all categories
     clearPreviousNotifications(context, PRAYER_NOTIFICATION_ID)
 
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
     val contentIntent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("SOURCE", "NOTIFICATION")
       putExtra("PRAYER_NAME", prayerName)
       putExtra("IS_RAMADAN", isRamadan)
+      com.example.util.FeatureLaunchIntentHelper.attachNotificationEventId(this)
     }
 
     val targetNotificationId = PRAYER_NOTIFICATION_ID
@@ -298,13 +502,21 @@ object PrayerNotificationHelper {
       builder.addAction(R.drawable.ic_notification, stopLabel, stopAudioPendingIntent)
     }
 
+    val autoDismissInfo = prepareAutoDismissForNotification(
+      context = context,
+      builder = builder,
+      targetNotificationId = targetNotificationId,
+      endTimeMillis = endTimeMillis
+    )
+
     val notification = builder.build()
 
     try {
       NotificationManagerCompat.from(context).notify(targetNotificationId, notification)
+      commitAutoDismissAlarm(context, targetNotificationId, autoDismissInfo)
       playAlertSoundIfCustom(context)
     } catch (_: SecurityException) {
-      // Permission not granted yet
+      clearActiveNotificationTracking(context)
     }
   }
 
@@ -312,20 +524,27 @@ object PrayerNotificationHelper {
     context: Context,
     eventType: String,
     timeFormatted: String,
-    notificationId: Int = PRAYER_NOTIFICATION_ID
+    notificationId: Int = PRAYER_NOTIFICATION_ID,
+    endTimeMillis: Long? = null
   ) {
+    val resolvedTimeout = resolveNotificationTimeoutMillis(System.currentTimeMillis(), endTimeMillis)
+    if (resolvedTimeout != null && resolvedTimeout < 0L) {
+      return
+    }
+
     com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
     createNotificationChannel(context)
 
-    // Replace only previous Ramadan notification without wiping prayer or Eid alerts
+    // Dismiss any previous active notification across all categories
     clearPreviousNotifications(context, RAMADAN_NOTIFICATION_ID)
 
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
     val contentIntent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("SOURCE", "RAMADAN_NOTIFICATION")
       putExtra("EVENT_TYPE", eventType)
+      com.example.util.FeatureLaunchIntentHelper.attachNotificationEventId(this)
     }
 
     val targetNotificationId = RAMADAN_NOTIFICATION_ID
@@ -381,13 +600,21 @@ object PrayerNotificationHelper {
       builder.addAction(R.drawable.ic_notification, stopLabel, stopAudioPendingIntent)
     }
 
+    val autoDismissInfo = prepareAutoDismissForNotification(
+      context = context,
+      builder = builder,
+      targetNotificationId = targetNotificationId,
+      endTimeMillis = endTimeMillis
+    )
+
     val notification = builder.build()
 
     try {
       NotificationManagerCompat.from(context).notify(targetNotificationId, notification)
+      commitAutoDismissAlarm(context, targetNotificationId, autoDismissInfo)
       playAlertSoundIfCustom(context)
     } catch (_: SecurityException) {
-      // Permission not granted yet
+      clearActiveNotificationTracking(context)
     }
   }
 
@@ -395,20 +622,27 @@ object PrayerNotificationHelper {
     context: Context,
     forbiddenName: String,
     intervalFormatted: String,
-    notificationId: Int = PRAYER_NOTIFICATION_ID
+    notificationId: Int = PRAYER_NOTIFICATION_ID,
+    endTimeMillis: Long? = null
   ) {
+    val resolvedTimeout = resolveNotificationTimeoutMillis(System.currentTimeMillis(), endTimeMillis)
+    if (resolvedTimeout != null && resolvedTimeout < 0L) {
+      return
+    }
+
     com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
     createNotificationChannel(context)
 
-    // Replace only previous forbidden notification without wiping active prayer or Eid alerts
+    // Dismiss any previous active notification across all categories
     clearPreviousNotifications(context, FORBIDDEN_NOTIFICATION_ID)
 
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
     val contentIntent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("SOURCE", "FORBIDDEN_NOTIFICATION")
       putExtra("FORBIDDEN_NAME", forbiddenName)
+      com.example.util.FeatureLaunchIntentHelper.attachNotificationEventId(this)
     }
 
     val targetNotificationId = FORBIDDEN_NOTIFICATION_ID
@@ -464,13 +698,21 @@ object PrayerNotificationHelper {
       builder.addAction(R.drawable.ic_notification, stopLabel, stopAudioPendingIntent)
     }
 
+    val autoDismissInfo = prepareAutoDismissForNotification(
+      context = context,
+      builder = builder,
+      targetNotificationId = targetNotificationId,
+      endTimeMillis = endTimeMillis
+    )
+
     val notification = builder.build()
 
     try {
       NotificationManagerCompat.from(context).notify(targetNotificationId, notification)
+      commitAutoDismissAlarm(context, targetNotificationId, autoDismissInfo)
       playAlertSoundIfCustom(context)
     } catch (_: SecurityException) {
-      // Permission not granted yet
+      clearActiveNotificationTracking(context)
     }
   }
 
@@ -485,8 +727,9 @@ object PrayerNotificationHelper {
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
     val contentIntent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("SOURCE", "EID_MUBARAK_NOTIFICATION")
+      com.example.util.FeatureLaunchIntentHelper.attachNotificationEventId(this)
     }
 
     val pendingIntent = PendingIntent.getActivity(
@@ -551,13 +794,97 @@ object PrayerNotificationHelper {
     }
   }
 
+  fun showEidAlAdhaNotification(
+    context: Context,
+    notificationId: Int = EID_AL_ADHA_NOTIFICATION_ID
+  ) {
+    com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
+    createNotificationChannel(context)
+    clearPreviousNotifications(context, EID_AL_ADHA_NOTIFICATION_ID)
+
+    val lang = AppLanguageHelper.getSavedLanguage(context)
+
+    val contentIntent = Intent(context, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+      putExtra("SOURCE", "EID_AL_ADHA_NOTIFICATION")
+      com.example.util.FeatureLaunchIntentHelper.attachNotificationEventId(this)
+    }
+
+    val pendingIntent = PendingIntent.getActivity(
+      context,
+      notificationId,
+      contentIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val deletePendingIntent = getDeletePendingIntent(context, notificationId + 1000)
+
+    val title = AppLanguageHelper.getEidAlAdhaNotificationTitle(lang)
+    val body = AppLanguageHelper.getEidAlAdhaNotificationBody(lang)
+
+    val priority = getSavedPriority(context)
+    val builderPriority = when (priority) {
+      PRIORITY_SILENT -> NotificationCompat.PRIORITY_LOW
+      PRIORITY_NORMAL -> NotificationCompat.PRIORITY_DEFAULT
+      else -> NotificationCompat.PRIORITY_MAX
+    }
+
+    val builder = NotificationCompat.Builder(context, getActiveChannelId(context))
+      .setSmallIcon(R.drawable.ic_notification)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setStyle(
+        NotificationCompat.BigTextStyle()
+          .setBigContentTitle(title)
+          .bigText(body)
+      )
+      .setPriority(builderPriority)
+      .setCategory(NotificationCompat.CATEGORY_EVENT)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setAutoCancel(true)
+      .setContentIntent(pendingIntent)
+      .setDeleteIntent(deletePendingIntent)
+
+    if (priority == PRIORITY_SILENT) {
+      builder.setVibrate(null)
+      builder.setSound(null)
+    } else {
+      builder.setVibrate(longArrayOf(0, 400, 200, 400, 200, 400))
+    }
+
+    if (AlertSoundManager.isCustomSoundEnabled(context) && priority != PRIORITY_SILENT) {
+      val stopAudioPendingIntent = getStopAudioPendingIntent(context, notificationId + 2000)
+      val stopLabel = when (lang) {
+        "bn" -> "সাউন্ড বন্ধ করুন"
+        "ar" -> "إيقاف الصوت"
+        else -> "Stop Audio"
+      }
+      builder.addAction(R.drawable.ic_notification, stopLabel, stopAudioPendingIntent)
+    }
+
+    val notification = builder.build()
+
+    try {
+      NotificationManagerCompat.from(context).notify(notificationId, notification)
+      playAlertSoundIfCustom(context)
+    } catch (_: SecurityException) {
+      // Permission not granted yet
+    }
+  }
+
   fun showLocalPrayerNotification(
     context: Context,
     prayerName: String,
     mosqueTime: String,
     minutesBefore: Int,
-    notificationId: Int = LOCAL_PRAYER_NOTIFICATION_ID
+    notificationId: Int = LOCAL_PRAYER_NOTIFICATION_ID,
+    endTimeMillis: Long? = null
   ) {
+    val resolvedTimeout = resolveNotificationTimeoutMillis(System.currentTimeMillis(), endTimeMillis)
+    if (resolvedTimeout != null && resolvedTimeout < 0L) {
+      return
+    }
+
     com.example.util.FeatureNotificationHelper.recordPrayerNotificationPosted(context)
     createNotificationChannel(context)
     clearPreviousNotifications(context, LOCAL_PRAYER_NOTIFICATION_ID)
@@ -565,11 +892,12 @@ object PrayerNotificationHelper {
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
     val contentIntent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("SOURCE", "LOCAL_PRAYER_NOTIFICATION")
       putExtra("PRAYER_NAME", prayerName)
       putExtra("MOSQUE_TIME", mosqueTime)
       putExtra("OPEN_LOCAL_PRAYERS", true)
+      com.example.util.FeatureLaunchIntentHelper.attachNotificationEventId(this)
     }
 
     val targetNotificationId = LOCAL_PRAYER_NOTIFICATION_ID
@@ -625,13 +953,21 @@ object PrayerNotificationHelper {
       builder.addAction(R.drawable.ic_notification, stopLabel, stopAudioPendingIntent)
     }
 
+    val autoDismissInfo = prepareAutoDismissForNotification(
+      context = context,
+      builder = builder,
+      targetNotificationId = targetNotificationId,
+      endTimeMillis = endTimeMillis
+    )
+
     val notification = builder.build()
 
     try {
       NotificationManagerCompat.from(context).notify(targetNotificationId, notification)
+      commitAutoDismissAlarm(context, targetNotificationId, autoDismissInfo)
       playAlertSoundIfCustom(context)
     } catch (_: SecurityException) {
-      // Permission not granted yet
+      clearActiveNotificationTracking(context)
     }
   }
 
@@ -641,9 +977,10 @@ object PrayerNotificationHelper {
     val lang = AppLanguageHelper.getSavedLanguage(context)
 
     val contentIntent = Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("OPEN_LOCAL_PRAYERS", true)
       putExtra("SOURCE", "STALE_LOCAL_PRAYER_NOTIFICATION")
+      com.example.util.FeatureLaunchIntentHelper.attachNotificationEventId(this)
     }
 
     val pendingIntent = PendingIntent.getActivity(

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -36,9 +37,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
@@ -59,6 +65,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,17 +90,19 @@ import com.example.util.AppLanguageHelper
 import com.example.util.LocalPrayerManager
 import com.example.util.MosqueFinderHelper
 import com.example.util.TasbeehPreferences
+import com.example.widget.HijriDateWidgetProvider
 import kotlinx.coroutines.launch
 
-private const val SETUP_PAGE_COUNT = 4
+private const val SETUP_PAGE_COUNT = 5
 
 /**
  * Sliding First-Launch Setup & Welcome Screen.
- * Shown only on the very first launch of the app with 4 swipeable pages + Next / Back controls:
+ * Shown only on the very first launch of the app with 5 swipeable pages + Next / Back controls:
  * - Page 0: Welcome banner, App Version, & Preferred Language
  * - Page 1: Preferred Theme (System, Light, Dark)
  * - Page 2: Location (GPS) & Notification permissions
- * - Page 3: Easy-to-use Home Screen Widgets showcase + Get Started
+ * - Page 3: Optional Google Sign-In & Cloud Backup Sync (with Skip button)
+ * - Page 4: Easy-to-use Home Screen Widgets showcase + Get Started
  */
 @Composable
 fun FirstLaunchSetupScreen(
@@ -105,6 +114,12 @@ fun FirstLaunchSetupScreen(
   onRequestLocationPermission: () -> Unit,
   onRequestNotificationPermission: () -> Unit,
   onRequestAllPermissions: () -> Unit,
+  onSignInWithGoogle: () -> Unit = {},
+  onCancelSignIn: () -> Unit = {},
+  onSignOutCloud: () -> Unit = {},
+  onResolveConflictUseCloud: () -> Unit = {},
+  onResolveConflictUseLocal: () -> Unit = {},
+  onDismissConflict: () -> Unit = {},
   onCompleteSetup: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -323,12 +338,36 @@ fun FirstLaunchSetupScreen(
             onRequestNotificationPermission = onRequestNotificationPermission,
             onRequestAllPermissions = onRequestAllPermissions
           )
+          3 -> SetupCloudSyncSlide(
+            lang = lang,
+            uiState = uiState,
+            onSignInWithGoogle = onSignInWithGoogle,
+            onCancelSignIn = onCancelSignIn,
+            onSignOut = onSignOutCloud,
+            onSkip = {
+              coroutineScope.launch {
+                pagerState.animateScrollToPage(4)
+              }
+            }
+          )
           else -> SetupWidgetsSlide(
             lang = lang
           )
         }
       }
     }
+  }
+
+  val conflict = uiState.cloudSync.conflictData
+  if (conflict != null) {
+    CloudBackupConflictDialog(
+      appLanguage = lang,
+      conflictData = conflict,
+      isBusy = uiState.cloudSync.isSyncBusy,
+      onUseCloudBackup = onResolveConflictUseCloud,
+      onUploadCurrentDevice = onResolveConflictUseLocal,
+      onDismiss = onDismissConflict
+    )
   }
 }
 
@@ -588,6 +627,10 @@ private fun SetupThemeSlide(
           themes.forEach { (mode, title, descAndIcon) ->
             val (desc, icon) = descAndIcon
             val isSelected = currentTheme == mode
+            val (originModifier, triggerThemeClick) = rememberThemeButtonOriginAndTrigger(
+              themeMode = mode,
+              onThemeSelected = onThemeSelected
+            )
             Surface(
               shape = RoundedCornerShape(16.dp),
               color = if (isSelected) {
@@ -605,8 +648,9 @@ private fun SetupThemeSlide(
               ),
               modifier = Modifier
                 .fillMaxWidth()
+                .then(originModifier)
                 .clip(RoundedCornerShape(16.dp))
-                .clickable { onThemeSelected(mode) }
+                .clickable { triggerThemeClick() }
                 .testTag("setup_theme_$mode")
             ) {
               Row(
@@ -929,6 +973,268 @@ private fun SetupPermissionsSlide(
 }
 
 @Composable
+private fun SetupCloudSyncSlide(
+  lang: String,
+  uiState: PrayerUiState,
+  onSignInWithGoogle: () -> Unit,
+  onCancelSignIn: () -> Unit,
+  onSignOut: () -> Unit,
+  onSkip: () -> Unit
+) {
+  val cloudSync = uiState.cloudSync
+  val busy = cloudSync.isAuthBusy || cloudSync.isSyncBusy
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 16.dp, vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp)
+  ) {
+    Card(
+      shape = RoundedCornerShape(20.dp),
+      colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+      ),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("setup_cloud_sync_card")
+    ) {
+      Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+      ) {
+        SetupSlideHeader(
+          icon = Icons.Default.CloudSync,
+          title = AppLanguageHelper.getString("setup_cloud_title", lang),
+          subtitle = AppLanguageHelper.getString("setup_cloud_sub", lang)
+        )
+
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = AppLanguageHelper.getString("setup_cloud_what_syncs", lang),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 19.sp,
+            modifier = Modifier.padding(14.dp)
+          )
+        }
+
+        if (!cloudSync.errorMessage.isNullOrBlank()) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.errorContainer,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(
+              modifier = Modifier.padding(12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(18.dp)
+              )
+              Text(
+                text = cloudSync.errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+              )
+            }
+          }
+        }
+
+        if (!cloudSync.isSignedIn) {
+          Button(
+            onClick = onSignInWithGoogle,
+            enabled = !busy,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(52.dp)
+              .testTag("setup_google_sign_in_button")
+          ) {
+            if (busy) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = if (cloudSync.isAuthBusy) {
+                  cloudSync.authStageMessage?.takeIf { it.isNotBlank() }
+                    ?: AppLanguageHelper.getString("signing_in", lang)
+                } else {
+                  AppLanguageHelper.getString("syncing_cloud", lang)
+                },
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Default.AccountCircle,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = AppLanguageHelper.getString("google_sign_in_btn", lang),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (cloudSync.isAuthBusy) {
+              MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            } else {
+              MaterialTheme.colorScheme.surface
+            },
+            border = BorderStroke(
+              1.dp,
+              if (cloudSync.isAuthBusy) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+              else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            ),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("setup_sign_in_background_hint")
+          ) {
+            Text(
+              text = AppLanguageHelper.getString("sign_in_background_hint", lang),
+              style = MaterialTheme.typography.bodySmall,
+              fontWeight = if (cloudSync.isAuthBusy) FontWeight.SemiBold else FontWeight.Normal,
+              color = if (cloudSync.isAuthBusy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+              lineHeight = 18.sp,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+          }
+
+          if (cloudSync.isAuthBusy) {
+            TextButton(
+              onClick = onCancelSignIn,
+              modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .height(48.dp)
+                .testTag("setup_cancel_sign_in_button")
+            ) {
+              Text(
+                text = AppLanguageHelper.getString("cancel_btn", lang),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+
+          OutlinedButton(
+            onClick = onSkip,
+            enabled = true,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("setup_skip_login_button")
+          ) {
+            Text(
+              text = AppLanguageHelper.getString("skip_login_btn", lang),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        } else {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(
+              modifier = Modifier.padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.CloudDone,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(24.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = cloudSync.displayName?.takeIf { it.isNotBlank() } ?: "Google Account",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                  )
+                  if (!cloudSync.email.isNullOrBlank()) {
+                    Text(
+                      text = cloudSync.email,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
+                  }
+                }
+              }
+
+              Text(
+                text = if (cloudSync.isSyncBusy) {
+                  AppLanguageHelper.getString("syncing_cloud", lang)
+                } else {
+                  AppLanguageHelper.getString("cloud_status_synced", lang)
+                },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+              )
+
+              TextButton(
+                onClick = onSignOut,
+                enabled = !busy,
+                modifier = Modifier
+                  .align(Alignment.End)
+                  .height(48.dp)
+                  .testTag("setup_cloud_sign_out_btn")
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.Logout,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = AppLanguageHelper.getString("cloud_sign_out", lang),
+                  color = MaterialTheme.colorScheme.error,
+                  fontWeight = FontWeight.SemiBold
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+  }
+}
+
+@Composable
 private fun SetupWidgetsSlide(
   lang: String
 ) {
@@ -953,7 +1259,7 @@ private fun SetupWidgetsSlide(
       Column(modifier = Modifier.padding(16.dp)) {
         SetupSlideHeader(
           icon = Icons.Default.Widgets,
-          title = AppLanguageHelper.getString("setup_step_4_title", lang),
+          title = AppLanguageHelper.getString("setup_step_5_title", lang),
           subtitle = AppLanguageHelper.getString("setup_step_4_sub", lang)
         )
 
@@ -1009,6 +1315,26 @@ private fun SetupWidgetsSlide(
           onAddWidget = {
             val pinned = MosqueFinderHelper.pinMosqueFinderWidget(context)
             val msgKey = if (pinned) "mosque_widget_pinned_success" else "widget_manual_guide"
+            Toast.makeText(
+              context,
+              AppLanguageHelper.getString(msgKey, lang),
+              Toast.LENGTH_LONG
+            ).show()
+          }
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Widget 4: Customizable Hijri Date Widget
+        SetupWidgetShowcaseCard(
+          iconRes = R.drawable.ic_hijri_calendar,
+          title = AppLanguageHelper.getString("setup_widget_4_title", lang),
+          description = AppLanguageHelper.getString("setup_widget_4_desc", lang),
+          buttonText = AppLanguageHelper.getString("add_widget", lang),
+          testTag = "setup_add_hijri_widget_btn",
+          onAddWidget = {
+            val pinned = HijriDateWidgetProvider.requestPinWidget(context)
+            val msgKey = if (pinned) "widget_added_success" else "hijri_widget_manual_guide"
             Toast.makeText(
               context,
               AppLanguageHelper.getString(msgKey, lang),
@@ -1182,9 +1508,10 @@ private fun SetupWidgetShowcaseCard(
         onClick = onAddWidget,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         modifier = Modifier
-          .align(Alignment.End)
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
           .testTag(testTag)
       ) {
         Icon(
@@ -1198,7 +1525,8 @@ private fun SetupWidgetShowcaseCard(
           text = buttonText,
           style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.primary
+          color = MaterialTheme.colorScheme.primary,
+          maxLines = 2
         )
       }
     }
